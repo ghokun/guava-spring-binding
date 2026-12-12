@@ -38,8 +38,29 @@ public class GuavaBindingAutoConfiguration {
   }
 
   @Bean
-  @ConditionalOnMissingBean(name = "guavaMapBindHandlerAdvisor")
-  ConfigurationPropertiesBindHandlerAdvisor guavaMapBindHandlerAdvisor() {
-    return GuavaMapBindHandler::new;
+  @ConfigurationPropertiesBinding
+  @ConditionalOnMissingBean(name = "guavaScalarConverter")
+  static GenericConverter guavaScalarConverter() {
+    return new GuavaScalarConverter();
+  }
+
+  @Bean
+  @ConfigurationPropertiesBinding
+  @ConditionalOnMissingBean(name = "guavaRangeConverter")
+  static GenericConverter guavaRangeConverter() {
+    return new GuavaRangeConverter();
+  }
+
+  @Bean
+  @ConfigurationPropertiesBinding
+  @ConditionalOnMissingBean(name = "guavaDelegateConverter")
+  static GenericConverter guavaDelegateConverter() {
+    return new GuavaDelegateConverter();
+  }
+
+  @Bean
+  @ConditionalOnMissingBean(name = "guavaBindHandlerAdvisor")
+  ConfigurationPropertiesBindHandlerAdvisor guavaBindHandlerAdvisor() {
+    return GuavaBindHandler::new;
   }
 }

@@ -7,7 +7,7 @@ import org.springframework.core.convert.TypeDescriptor;
 import org.springframework.core.convert.converter.ConditionalGenericConverter;
 
 /**
- * Converts the {@code LinkedHashMap} supplied by {@link GuavaMapBindHandler} into the declared
+ * Converts the {@code LinkedHashMap} supplied by {@link GuavaBindHandler} into the declared
  * Guava map type. Matches the exact declared type, see {@link GuavaCollectionConverter}.
  */
 final class GuavaMapConverter implements ConditionalGenericConverter {

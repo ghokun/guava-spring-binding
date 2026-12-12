@@ -192,7 +192,7 @@ class EdgeCaseTest {
   void individualPiecesCanBeReplacedByBeanName() {
     runner
         .withBean(
-            "guavaMapBindHandlerAdvisor",
+            "guavaBindHandlerAdvisor",
             org.springframework.boot.context.properties.ConfigurationPropertiesBindHandlerAdvisor
                 .class,
             () -> handler -> handler)
