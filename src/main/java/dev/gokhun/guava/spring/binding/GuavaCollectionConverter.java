@@ -13,9 +13,9 @@ import org.springframework.core.convert.converter.ConditionalGenericConverter;
  * Converts the {@code List} that Spring Boot's collection binder produces into the declared Guava
  * collection type.
  *
- * <p>Matches the <em>exact</em> declared type: Spring's conversion service would otherwise offer a
- * converter for {@code ImmutableSet} to an {@code ImmutableSortedSet} target and silently return the
- * wrong type.
+ * <p>Matches the <em>exact</em> declared type. Spring looks converters up through the target's class
+ * hierarchy, so without the exact check the converter registered for {@code ImmutableSet} would
+ * also be offered for subtype targets that have no converter of their own.
  */
 final class GuavaCollectionConverter implements ConditionalGenericConverter {
 

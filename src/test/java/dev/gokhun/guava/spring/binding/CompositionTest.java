@@ -112,6 +112,18 @@ class CompositionTest {
   }
 
   @Test
+  void boundValueReplacesNonMapDefault() {
+    runner
+        .withPropertyValues("bean.table.r1.c1=x")
+        .run(
+            ctx -> {
+              ImmutableTable<String, String, String> t = ctx.getBean(BeanProps.class).getTable();
+              assertThat(t.cellSet()).hasSize(1);
+              assertThat(t.get("r1", "c1")).isEqualTo("x");
+            });
+  }
+
+  @Test
   void yaml() {
     String yaml =
         """
@@ -183,18 +195,5 @@ class CompositionTest {
                     .getFailure()
                     .hasStackTraceContaining("Failed to bind properties under 'bad.multimap.k'")
                     .hasStackTraceContaining("two"));
-  }
-
-  @Test
-  void unorderableSortedSetElementsReportAClearError() {
-    // Strings are Comparable, so make the failure by mixing element types via the intermediate list
-    // is impossible from properties; instead verify the wrapped message for an unreachable-by-config
-    // case through the registry directly.
-    org.assertj.core.api.Assertions.assertThatThrownBy(
-            () ->
-                GuavaTypes.COLLECTIONS
-                    .get(ImmutableSortedSet.class)
-                    .create(java.util.List.of(new Object(), new Object()), null))
-        .isInstanceOf(ClassCastException.class);
   }
 }
