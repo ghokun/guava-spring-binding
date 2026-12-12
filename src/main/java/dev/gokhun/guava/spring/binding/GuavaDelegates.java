@@ -25,6 +25,14 @@ import com.google.common.collect.TreeBasedTable;
 import com.google.common.collect.TreeMultimap;
 import com.google.common.collect.TreeRangeMap;
 import com.google.common.collect.TreeRangeSet;
+import com.google.common.graph.Graph;
+import com.google.common.graph.GraphBuilder;
+import com.google.common.graph.ImmutableGraph;
+import com.google.common.graph.ImmutableValueGraph;
+import com.google.common.graph.MutableGraph;
+import com.google.common.graph.MutableValueGraph;
+import com.google.common.graph.ValueGraph;
+import com.google.common.graph.ValueGraphBuilder;
 import com.google.common.primitives.ImmutableDoubleArray;
 import com.google.common.primitives.ImmutableIntArray;
 import com.google.common.primitives.ImmutableLongArray;
@@ -100,6 +108,43 @@ final class GuavaDelegates {
     return list(
         ResolvableType.forClassWithGenerics(
             RangeEntry.class, generic(t, RangeMap.class, 0), generic(t, RangeMap.class, 1)));
+  }
+
+  /** {@code Graph<N>} is bound as an adjacency map {@code Map<N, List<N>>} (node to successors). */
+  private static ResolvableType graph(ResolvableType t) {
+    return map(generic(t, Graph.class, 0), list(generic(t, Graph.class, 0)));
+  }
+
+  /** {@code ValueGraph<N, V>} is bound as {@code Map<N, Map<N, V>>} (node to successor to value). */
+  private static ResolvableType valueGraph(ResolvableType t) {
+    return map(
+        generic(t, ValueGraph.class, 0),
+        map(generic(t, ValueGraph.class, 0), generic(t, ValueGraph.class, 1)));
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static MutableGraph<Object> mutableGraph(Object source) {
+    MutableGraph<Object> graph = GraphBuilder.directed().allowsSelfLoops(true).build();
+    ((Map<Object, List<Object>>) source)
+        .forEach(
+            (node, successors) -> {
+              graph.addNode(node);
+              successors.forEach(successor -> graph.putEdge(node, successor));
+            });
+    return graph;
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static MutableValueGraph<Object, Object> mutableValueGraph(Object source) {
+    MutableValueGraph<Object, Object> graph =
+        ValueGraphBuilder.directed().allowsSelfLoops(true).build();
+    ((Map<Object, Map<Object, Object>>) source)
+        .forEach(
+            (node, successors) -> {
+              graph.addNode(node);
+              successors.forEach((successor, value) -> graph.putEdgeValue(node, successor, value));
+            });
+    return graph;
   }
 
   private static void put(Class<?> type, Function<ResolvableType, ResolvableType> shape, Function<Object, Object> create) {
@@ -207,6 +252,14 @@ final class GuavaDelegates {
     put(RangeMap.class, GuavaDelegates::rangeMap, source -> fillRangeMap(TreeRangeMap.create(), source));
     put(TreeRangeMap.class, GuavaDelegates::rangeMap, source -> fillRangeMap(TreeRangeMap.create(), source));
     put(ImmutableRangeMap.class, GuavaDelegates::rangeMap, GuavaDelegates::immutableRangeMap);
+
+    // Graphs (directed, self-loops allowed)
+    put(Graph.class, GuavaDelegates::graph, GuavaDelegates::mutableGraph);
+    put(MutableGraph.class, GuavaDelegates::graph, GuavaDelegates::mutableGraph);
+    put(ImmutableGraph.class, GuavaDelegates::graph, source -> ImmutableGraph.copyOf(mutableGraph(source)));
+    put(ValueGraph.class, GuavaDelegates::valueGraph, GuavaDelegates::mutableValueGraph);
+    put(MutableValueGraph.class, GuavaDelegates::valueGraph, GuavaDelegates::mutableValueGraph);
+    put(ImmutableValueGraph.class, GuavaDelegates::valueGraph, source -> ImmutableValueGraph.copyOf(mutableValueGraph(source)));
 
     // Primitive arrays
     put(ImmutableIntArray.class, t -> list(ResolvableType.forClass(Integer.class)), from((Collection<Integer> c) -> ImmutableIntArray.copyOf(c)));

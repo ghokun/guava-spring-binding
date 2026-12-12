@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.cache.CacheBuilderSpec;
 import com.google.common.collect.*;
+import com.google.common.graph.*;
 import com.google.common.hash.HashCode;
 import com.google.common.net.HostAndPort;
 import com.google.common.net.HostSpecifier;
@@ -109,7 +110,16 @@ class AllTypesTest {
       UnsignedLong unsignedLong,
       CacheBuilderSpec cacheSpec) {}
 
-  @EnableConfigurationProperties({Collections.class, Maps.class, Multimaps.class, Tables.class, Ranges.class, Values.class})
+  @ConfigurationProperties("g")
+  record Graphs(
+      Graph<String> graph,
+      MutableGraph<String> mutableGraph,
+      ImmutableGraph<String> immutableGraph,
+      ValueGraph<String, Integer> valueGraph,
+      MutableValueGraph<String, Integer> mutableValueGraph,
+      ImmutableValueGraph<String, Integer> immutableValueGraph) {}
+
+  @EnableConfigurationProperties({Graphs.class, Collections.class, Maps.class, Multimaps.class, Tables.class, Ranges.class, Values.class})
   static class Config {}
 
   @Test
@@ -303,6 +313,32 @@ class AllTypesTest {
               assertThat(v.unsignedInt()).isEqualTo(UnsignedInteger.MAX_VALUE);
               assertThat(v.unsignedLong()).isEqualTo(UnsignedLong.MAX_VALUE);
               assertThat(v.cacheSpec()).isEqualTo(CacheBuilderSpec.parse("maximumSize=10,expireAfterWrite=5m"));
+            });
+  }
+
+  @Test
+  void graphs() {
+    runner
+        .withPropertyValues(
+            "g.graph.a=b,c", "g.graph.b=c", "g.graph.c=",
+            "g.mutable-graph.a=a",
+            "g.immutable-graph.x=y",
+            "g.value-graph.a.b=5", "g.value-graph.b.c=7",
+            "g.mutable-value-graph.a.b=1",
+            "g.immutable-value-graph.a.b=9")
+        .run(
+            ctx -> {
+              Graphs g = ctx.getBean(Graphs.class);
+              assertThat(g.graph().isDirected()).isTrue();
+              assertThat(g.graph().successors("a")).containsExactlyInAnyOrder("b", "c");
+              assertThat(g.graph().nodes()).containsExactlyInAnyOrder("a", "b", "c");
+              assertThat(g.mutableGraph().hasEdgeConnecting("a", "a")).isTrue();
+              assertThat(g.immutableGraph()).isInstanceOf(ImmutableGraph.class);
+              assertThat(g.immutableGraph().hasEdgeConnecting("x", "y")).isTrue();
+              assertThat(g.valueGraph().edgeValue("a", "b")).hasValue(5);
+              assertThat(g.mutableValueGraph().edgeValue("a", "b")).hasValue(1);
+              assertThat(g.immutableValueGraph()).isInstanceOf(ImmutableValueGraph.class);
+              assertThat(g.immutableValueGraph().edgeValue("a", "b")).hasValue(9);
             });
   }
 }
