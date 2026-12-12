@@ -1,4 +1,4 @@
-package io.github.ghokun.guava.spring.binding;
+package dev.gokhun.guava.spring.binding;
 
 import com.google.common.collect.BiMap;
 import com.google.common.collect.ConcurrentHashMultiset;

@@ -1,4 +1,4 @@
-package io.github.ghokun.guava.spring.binding;
+package dev.gokhun.guava.spring.binding;
 
 import java.io.IOException;
 import org.springframework.boot.env.YamlPropertySourceLoader;

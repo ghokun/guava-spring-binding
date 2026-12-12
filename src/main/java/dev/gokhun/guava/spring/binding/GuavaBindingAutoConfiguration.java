@@ -1,4 +1,4 @@
-package io.github.ghokun.guava.spring.binding;
+package dev.gokhun.guava.spring.binding;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;

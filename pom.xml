@@ -11,7 +11,7 @@
     <relativePath/>
   </parent>
 
-  <groupId>io.github.ghokun</groupId>
+  <groupId>dev.gokhun</groupId>
   <artifactId>guava-spring-binding</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
