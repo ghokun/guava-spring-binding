@@ -43,8 +43,7 @@ Boot's binder builds the *declared* map type directly, and for collections it as
 for the declared type, and neither can instantiate a Guava type (no public constructor). Multimaps,
 tables, ranges and the like are worse: they are neither a `Map` nor a `Collection`, so the binder tries to
 bind them as JavaBeans. This library fixes all of that. It started as
-[this Stack Overflow answer](https://stackoverflow.com/questions/79905843/spring-boot-configurationpropertiesbinding-for-immutablemap/79990288);
-[docs/DESIGN.md](docs/DESIGN.md) explains how it works and what changed compared to the snippet.
+[this Stack Overflow answer](https://stackoverflow.com/questions/79905843/spring-boot-configurationpropertiesbinding-for-immutablemap/79990288).
 
 ## Usage
 
@@ -85,6 +84,7 @@ Where the declared type is an interface or abstract type, a default implementati
 
 ### Behaviour worth knowing
 
+- **Nesting:** Guava types can be nested in each other and in `java.util` types to any depth.
 - **Missing property:** `null` in a record (same as Boot does for a plain `Map` or `List`); a JavaBean
   keeps its default value. **Empty value** (`a=`): an empty collection.
 - **JavaBean defaults:** a `List`-like default is replaced by the bound value; a map default is merged with
@@ -125,6 +125,58 @@ Or exclude the whole auto-configuration:
 @SpringBootApplication(exclude = GuavaBindingAutoConfiguration.class)
 ```
 
+## How it works
+
+Spring Boot's binder picks a binder by the declared class: `Map`, `Collection` or array targets are
+populated by an aggregate binder, everything else is bound as a JavaBean or constructor-bound object.
+The library hooks into that with `@ConfigurationPropertiesBinding` converters and a
+`ConfigurationPropertiesBindHandlerAdvisor`, all registered by `GuavaBindingAutoConfiguration`.
+
+**Collections.** The binder builds a `List` with elements already converted to the declared element type, then
+converts it to the declared type. A converter (`GuavaCollectionConverter`) builds the Guava type from that list.
+It also accepts `String` and `Object[]` sources, which is how `@DefaultValue({"a", "b"})` on a record parameter
+is converted.
+
+**Maps.** The map binder instantiates the declared map type directly unless the target already has a value,
+which fails for Guava's maps. The bind handler (`GuavaBindHandler`) supplies a `LinkedHashMap` placeholder with
+`Bindable.withSuppliedValue` (not `withExistingValue`, which rejects a value that is not an instance of the
+declared type), and `GuavaMapConverter` converts the filled map. Because the handler runs for every nested
+element, nested maps get a placeholder at each level.
+
+**Everything else.** Multimaps, tables, ranges, graphs, primitive arrays and Guava's `Optional` are not maps or
+collections. For these the bind handler replaces the target with a binder-friendly intermediate type in `onStart`
+and builds the real value in `onSuccess`:
+
+| Declared | Bound as intermediate |
+|---|---|
+| `Multimap<K,V>` | `Map<K, List<V>>` |
+| `Table<R,C,V>` | `Map<R, Map<C,V>>` |
+| `Range<C>` | record of lower, upper and bound types |
+| `RangeSet<C>` | `List<Range<C>>` |
+| `RangeMap<K,V>` | `List` of (range, value) records |
+| `Graph<N>`, `AbstractGraph<N>` | `Map<N, List<N>>` |
+| `ValueGraph<N,V>`, `AbstractValueGraph<N,V>` | `Map<N, Map<N,V>>` |
+| `ImmutableIntArray`, `ImmutableLongArray`, `ImmutableDoubleArray` | `List<Integer>`, `List<Long>`, `List<Double>` |
+| `Optional<T>` (Guava) | `T` |
+
+The replaced target carries a marker annotation. After `onSuccess`, Boot still converts the result to the
+replaced target, so a pass-through converter (`GuavaDelegateConverter`) accepts values that are already the
+declared type and returns them unchanged. Generic types are resolved to concrete classes before they are
+composed into the intermediate type, because `ResolvableType.forClassWithGenerics` would otherwise capture a
+type variable by name. Range strings such as `[1..5)` are parsed by `GuavaRangeConverter`, and the other value
+types by `GuavaScalarConverter`.
+
+**Class loading.** Guava classes are loaded only for the types a consumer binds. The converters are registered for
+JDK pairs (`(Collection, Collection)`, `(Map, Map)`, `(String, Object)`, ...) that Spring consults most recent
+registration first, and they accept a target by its class name, so registering them references no Guava class.
+Each group of types (immutable collections, multisets, bimaps, multimaps, tables, ranges, graphs, primitive
+arrays, net values, ...) is built by its own small class that is loaded on first use. A consumer that binds only an
+`ImmutableList` loads none of the graph, multimap, range, net, hash or primitive-array classes, and the
+auto-configuration does not fail on a Guava version that lacks some of them.
+
+A bare `@DefaultValue` on a record parameter fails because `ValueObjectBinder` instantiates the declared type
+itself, before the handler or converters are involved.
+
 ## Compatibility
 
 | | |
@@ -139,436 +191,138 @@ work, but the project targets the current Boot line.
 
 ## Supported types
 
-Every public top-level class and interface of Guava 33.8.0-jre, with how it is handled
-(the table was generated from the jar, and a test keeps its ✅ rows in sync with the code).
+The public types of Guava 33.8.0-jre that could plausibly hold configuration, and how each is handled.
+The tables were generated from the jar.
+
+**Bound as** is the concrete type you get when the declared type is an interface or an abstract class
+(`Multimap` is built as an `ArrayListMultimap`); `—` means the declared type is built as is.
 
 | | |
 |---|---|
 | ✅ **Supported** | Bound by this library. |
 | 🟢 **Native** | An enum; Spring Boot binds enums itself, no library involved. |
 | ⛔ **Not supported** | Could hold configuration but is not supported; the reason is given. |
-| ➖ **n/a** | Not a configuration value: a static utility class, a functional or behavioural interface, a runtime object (cache, executor, event bus, ...), an exception, an annotation. Nothing to bind. |
 
-Nested types such as `ImmutableMap.Builder`, `Table.Cell` or `Multiset.Entry` are builders and views, not binding targets.
+Not listed: static utility classes and helpers (`Lists`, `Maps`, `Ints`, `Ordering`, `Graphs`, ...), builders,
+decorator base classes (`Forwarding*`), exceptions, annotations and whole packages with nothing to bind
+(`io`, `math`, `escape`, `eventbus`, `cache`, `html`, `xml`, `util.concurrent`). Nested types such as
+`ImmutableMap.Builder`, `Table.Cell` or `Multiset.Entry` are builders and views, not binding targets.
 Mutable and immutable variants are both listed. `Optional` below is Guava's `com.google.common.base.Optional`;
 Spring Boot already handles `java.util.Optional`.
 
-#### `com.google.common.annotations`
-
-| Type | Status | Notes |
-|---|---|---|
-| `Beta` | ➖ n/a | annotation |
-| `GwtCompatible` | ➖ n/a | annotation |
-| `GwtIncompatible` | ➖ n/a | annotation |
-| `J2ktIncompatible` | ➖ n/a | annotation |
-| `VisibleForTesting` | ➖ n/a | annotation |
-
 #### `com.google.common.base`
 
-| Type | Status | Notes |
-|---|---|---|
-| `Ascii` | ➖ n/a | static utility class |
-| `CaseFormat` | 🟢 Native | enum; Spring Boot binds enums itself |
-| `CharMatcher` | ➖ n/a | behaviour or helper, not a value |
-| `Charsets` | ➖ n/a | static utility class |
-| `Converter` | ➖ n/a | behaviour or helper, not a value |
-| `Defaults` | ➖ n/a | static utility class |
-| `Enums` | ➖ n/a | static utility class |
-| `Equivalence` | ➖ n/a | behaviour or helper, not a value |
-| `FinalizablePhantomReference` | ➖ n/a | static utility class |
-| `FinalizableReference` | ➖ n/a | behaviour or helper, not a value |
-| `FinalizableReferenceQueue` | ➖ n/a | behaviour or helper, not a value |
-| `FinalizableSoftReference` | ➖ n/a | static utility class |
-| `FinalizableWeakReference` | ➖ n/a | static utility class |
-| `Function` | ➖ n/a | behaviour or helper, not a value |
-| `Functions` | ➖ n/a | static utility class |
-| `Joiner` | ➖ n/a | behaviour or helper, not a value |
-| `MoreObjects` | ➖ n/a | static utility class |
-| `Objects` | ➖ n/a | static utility class |
-| `Optional` | ✅ Supported | bound as its content; absent when the property is missing |
-| `Preconditions` | ➖ n/a | static utility class |
-| `Predicate` | ➖ n/a | behaviour or helper, not a value |
-| `Predicates` | ➖ n/a | static utility class |
-| `Splitter` | ➖ n/a | behaviour or helper, not a value |
-| `StandardSystemProperty` | 🟢 Native | enum; Spring Boot binds enums itself |
-| `Stopwatch` | ➖ n/a | behaviour or helper, not a value |
-| `Strings` | ➖ n/a | static utility class |
-| `Supplier` | ➖ n/a | behaviour or helper, not a value |
-| `Suppliers` | ➖ n/a | static utility class |
-| `Throwables` | ➖ n/a | static utility class |
-| `Ticker` | ➖ n/a | behaviour or helper, not a value |
-| `Utf8` | ➖ n/a | static utility class |
-| `Verify` | ➖ n/a | static utility class |
-| `VerifyException` | ➖ n/a | exception type |
-
-#### `com.google.common.base.internal`
-
-| Type | Status | Notes |
-|---|---|---|
-| `Finalizer` | ➖ n/a |  |
-
-#### `com.google.common.cache`
-
-| Type | Status | Notes |
-|---|---|---|
-| `AbstractCache` | ➖ n/a | runtime cache object |
-| `AbstractLoadingCache` | ➖ n/a | runtime cache object |
-| `Cache` | ➖ n/a | runtime cache object |
-| `CacheBuilder` | ➖ n/a | runtime cache object |
-| `CacheBuilderSpec` | ✅ Supported | `maximumSize=10,expireAfterWrite=5m` |
-| `CacheLoader` | ➖ n/a | runtime cache object |
-| `CacheStats` | ➖ n/a | runtime cache object |
-| `ForwardingCache` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingLoadingCache` | ➖ n/a | decorator base class for your own implementations |
-| `LoadingCache` | ➖ n/a | runtime cache object |
-| `RemovalCause` | 🟢 Native | enum; Spring Boot binds enums itself |
-| `RemovalListener` | ➖ n/a | runtime cache object |
-| `RemovalListeners` | ➖ n/a | static utility class |
-| `RemovalNotification` | ➖ n/a | runtime cache object |
-| `Weigher` | ➖ n/a | runtime cache object |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `CaseFormat` | 🟢 Native |  | enum; Spring Boot binds enums itself |
+| `Optional` | ✅ Supported | — | bound as its content; absent when the property is missing |
+| `StandardSystemProperty` | 🟢 Native |  | enum; Spring Boot binds enums itself |
 
 #### `com.google.common.collect`
 
-| Type | Status | Notes |
-|---|---|---|
-| `AbstractIterator` | ➖ n/a | helper or runtime object, not a value |
-| `AbstractSequentialIterator` | ➖ n/a | helper or runtime object, not a value |
-| `ArrayListMultimap` | ✅ Supported |  |
-| `ArrayTable` | ✅ Supported | row/column keys are taken from the bound data |
-| `BiMap` | ✅ Supported | bound as `HashBiMap` |
-| `BoundType` | 🟢 Native | enum; Spring Boot binds enums itself |
-| `ClassToInstanceMap` | ✅ Supported | bound as `MutableClassToInstanceMap` |
-| `Collections2` | ➖ n/a | static utility class |
-| `Comparators` | ➖ n/a | static utility class |
-| `ComparisonChain` | ➖ n/a | helper or runtime object, not a value |
-| `ComputationException` | ➖ n/a | exception type |
-| `ConcurrentHashMultiset` | ✅ Supported |  |
-| `ContiguousSet` | ⛔ Not supported | needs a `DiscreteDomain` in addition to a range |
-| `DiscreteDomain` | ➖ n/a | helper or runtime object, not a value |
-| `EnumBiMap` | ✅ Supported | key and value types must be enums |
-| `EnumHashBiMap` | ✅ Supported | key type must be an enum |
-| `EnumMultiset` | ✅ Supported | element type must be an enum |
-| `EvictingQueue` | ⛔ Not supported | needs a maximum size, which a flat collection property cannot express |
-| `FluentIterable` | ➖ n/a | helper or runtime object, not a value |
-| `ForwardingBlockingDeque` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingCollection` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingConcurrentMap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingDeque` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingIterator` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingList` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingListIterator` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingListMultimap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingMap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingMapEntry` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingMultimap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingMultiset` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingNavigableMap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingNavigableSet` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingObject` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingQueue` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingSet` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingSetMultimap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingSortedMap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingSortedMultiset` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingSortedSet` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingSortedSetMultimap` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingTable` | ➖ n/a | decorator base class for your own implementations |
-| `HashBasedTable` | ✅ Supported |  |
-| `HashBiMap` | ✅ Supported |  |
-| `HashMultimap` | ✅ Supported |  |
-| `HashMultiset` | ✅ Supported |  |
-| `ImmutableBiMap` | ✅ Supported | duplicate values fail with the property name |
-| `ImmutableClassToInstanceMap` | ✅ Supported | `a[java.lang.Integer]=1`; each value is converted to its key class |
-| `ImmutableCollection` | ✅ Supported | bound as an `ImmutableList` |
-| `ImmutableList` | ✅ Supported | `a[0]=x`, `a=x,y`, YAML lists |
-| `ImmutableListMultimap` | ✅ Supported |  |
-| `ImmutableMap` | ✅ Supported | `a.key=v`, `a[key]=v`, YAML maps |
-| `ImmutableMultimap` | ✅ Supported | bound as `ImmutableListMultimap` |
-| `ImmutableMultiset` | ✅ Supported | repeated elements are counted |
-| `ImmutableRangeMap` | ✅ Supported |  |
-| `ImmutableRangeSet` | ✅ Supported |  |
-| `ImmutableSet` | ✅ Supported | duplicates collapse, order kept |
-| `ImmutableSetMultimap` | ✅ Supported |  |
-| `ImmutableSortedMap` | ✅ Supported | keys sorted naturally |
-| `ImmutableSortedMultiset` | ✅ Supported | natural ordering |
-| `ImmutableSortedSet` | ✅ Supported | natural ordering; elements must be `Comparable` |
-| `ImmutableTable` | ✅ Supported |  |
-| `Interner` | ➖ n/a | helper or runtime object, not a value |
-| `Interners` | ➖ n/a | static utility class |
-| `Iterables` | ➖ n/a | static utility class |
-| `Iterators` | ➖ n/a | static utility class |
-| `LinkedHashMultimap` | ✅ Supported |  |
-| `LinkedHashMultiset` | ✅ Supported |  |
-| `LinkedListMultimap` | ✅ Supported |  |
-| `ListMultimap` | ✅ Supported | bound as `ArrayListMultimap` |
-| `Lists` | ➖ n/a | static utility class |
-| `MapDifference` | ➖ n/a | helper or runtime object, not a value |
-| `MapMaker` | ➖ n/a | helper or runtime object, not a value |
-| `Maps` | ➖ n/a | static utility class |
-| `MinMaxPriorityQueue` | ✅ Supported | natural ordering |
-| `MoreCollectors` | ➖ n/a | static utility class |
-| `Multimap` | ✅ Supported | `a.key=v1,v2` or `a.key[0]=v`; bound as `ArrayListMultimap` |
-| `MultimapBuilder` | ➖ n/a | helper or runtime object, not a value |
-| `Multimaps` | ➖ n/a | static utility class |
-| `Multiset` | ✅ Supported | bound as `LinkedHashMultiset` |
-| `Multisets` | ➖ n/a | static utility class |
-| `MutableClassToInstanceMap` | ✅ Supported |  |
-| `ObjectArrays` | ➖ n/a | static utility class |
-| `Ordering` | ➖ n/a | helper or runtime object, not a value |
-| `PeekingIterator` | ➖ n/a | helper or runtime object, not a value |
-| `Queues` | ➖ n/a | static utility class |
-| `Range` | ✅ Supported | `[1..5)` or `lower`/`upper`/`lower-bound-type`/`upper-bound-type` |
-| `RangeMap` | ✅ Supported | `a[0].range=[1..5)`, `a[0].value=x`; bound as `TreeRangeMap` |
-| `RangeSet` | ✅ Supported | `[1..3],[7..9]` or indexed; bound as `TreeRangeSet` |
-| `RowSortedTable` | ✅ Supported | bound as `TreeBasedTable` |
-| `SetMultimap` | ✅ Supported | bound as `LinkedHashMultimap` |
-| `Sets` | ➖ n/a | static utility class |
-| `SortedMapDifference` | ➖ n/a | helper or runtime object, not a value |
-| `SortedMultiset` | ✅ Supported | bound as `TreeMultiset` |
-| `SortedSetMultimap` | ✅ Supported | bound as `TreeMultimap` |
-| `Streams` | ➖ n/a | static utility class |
-| `Table` | ✅ Supported | `a.row.column=v`; bound as `HashBasedTable` |
-| `Tables` | ➖ n/a | static utility class |
-| `TreeBasedTable` | ✅ Supported |  |
-| `TreeMultimap` | ✅ Supported |  |
-| `TreeMultiset` | ✅ Supported |  |
-| `TreeRangeMap` | ✅ Supported |  |
-| `TreeRangeSet` | ✅ Supported |  |
-| `TreeTraverser` | ➖ n/a | helper or runtime object, not a value |
-| `UnmodifiableIterator` | ➖ n/a | helper or runtime object, not a value |
-| `UnmodifiableListIterator` | ➖ n/a | helper or runtime object, not a value |
-
-#### `com.google.common.escape`
-
-| Type | Status | Notes |
-|---|---|---|
-| `ArrayBasedCharEscaper` | ➖ n/a | escaper (behaviour) |
-| `ArrayBasedEscaperMap` | ➖ n/a | static utility class |
-| `ArrayBasedUnicodeEscaper` | ➖ n/a | escaper (behaviour) |
-| `CharEscaper` | ➖ n/a | escaper (behaviour) |
-| `CharEscaperBuilder` | ➖ n/a | escaper (behaviour) |
-| `Escaper` | ➖ n/a | escaper (behaviour) |
-| `Escapers` | ➖ n/a | static utility class |
-| `UnicodeEscaper` | ➖ n/a | escaper (behaviour) |
-
-#### `com.google.common.eventbus`
-
-| Type | Status | Notes |
-|---|---|---|
-| `AllowConcurrentEvents` | ➖ n/a | annotation |
-| `AsyncEventBus` | ➖ n/a | runtime event bus |
-| `DeadEvent` | ➖ n/a | runtime event bus |
-| `EventBus` | ➖ n/a | runtime event bus |
-| `Subscribe` | ➖ n/a | annotation |
-| `SubscriberExceptionContext` | ➖ n/a | runtime event bus |
-| `SubscriberExceptionHandler` | ➖ n/a | runtime event bus |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `ArrayListMultimap` | ✅ Supported | — |  |
+| `ArrayTable` | ✅ Supported | — | row/column keys are taken from the bound data |
+| `BiMap` | ✅ Supported | `HashBiMap` |  |
+| `BoundType` | 🟢 Native |  | enum; Spring Boot binds enums itself |
+| `ClassToInstanceMap` | ✅ Supported | `MutableClassToInstanceMap` |  |
+| `ConcurrentHashMultiset` | ✅ Supported | — |  |
+| `ContiguousSet` | ⛔ Not supported |  | needs a `DiscreteDomain` in addition to a range |
+| `EnumBiMap` | ✅ Supported | — | key and value types must be enums |
+| `EnumHashBiMap` | ✅ Supported | — | key type must be an enum |
+| `EnumMultiset` | ✅ Supported | — | element type must be an enum |
+| `EvictingQueue` | ⛔ Not supported |  | needs a maximum size, which a flat collection property cannot express |
+| `HashBasedTable` | ✅ Supported | — |  |
+| `HashBiMap` | ✅ Supported | — |  |
+| `HashMultimap` | ✅ Supported | — |  |
+| `HashMultiset` | ✅ Supported | — |  |
+| `ImmutableBiMap` | ✅ Supported | — | duplicate values fail with the property name |
+| `ImmutableClassToInstanceMap` | ✅ Supported | — | `a[java.lang.Integer]=1`; each value is converted to its key class |
+| `ImmutableCollection` | ✅ Supported | `ImmutableList` |  |
+| `ImmutableList` | ✅ Supported | — | `a[0]=x`, `a=x,y`, YAML lists |
+| `ImmutableListMultimap` | ✅ Supported | — |  |
+| `ImmutableMap` | ✅ Supported | — | `a.key=v`, `a[key]=v`, YAML maps |
+| `ImmutableMultimap` | ✅ Supported | `ImmutableListMultimap` |  |
+| `ImmutableMultiset` | ✅ Supported | — | repeated elements are counted |
+| `ImmutableRangeMap` | ✅ Supported | — |  |
+| `ImmutableRangeSet` | ✅ Supported | — |  |
+| `ImmutableSet` | ✅ Supported | — | duplicates collapse, order kept |
+| `ImmutableSetMultimap` | ✅ Supported | — |  |
+| `ImmutableSortedMap` | ✅ Supported | — | keys sorted naturally |
+| `ImmutableSortedMultiset` | ✅ Supported | — | natural ordering |
+| `ImmutableSortedSet` | ✅ Supported | — | natural ordering; elements must be `Comparable` |
+| `ImmutableTable` | ✅ Supported | — |  |
+| `LinkedHashMultimap` | ✅ Supported | — |  |
+| `LinkedHashMultiset` | ✅ Supported | — |  |
+| `LinkedListMultimap` | ✅ Supported | — |  |
+| `ListMultimap` | ✅ Supported | `ArrayListMultimap` |  |
+| `MinMaxPriorityQueue` | ✅ Supported | — | natural ordering |
+| `Multimap` | ✅ Supported | `ArrayListMultimap` | `a.key=v1,v2` or `a.key[0]=v` |
+| `Multiset` | ✅ Supported | `LinkedHashMultiset` |  |
+| `MutableClassToInstanceMap` | ✅ Supported | — |  |
+| `Range` | ✅ Supported | — | `[1..5)` or `lower`/`upper`/`lower-bound-type`/`upper-bound-type` |
+| `RangeMap` | ✅ Supported | `TreeRangeMap` | `a[0].range=[1..5)`, `a[0].value=x` |
+| `RangeSet` | ✅ Supported | `TreeRangeSet` | `[1..3],[7..9]` or indexed |
+| `RowSortedTable` | ✅ Supported | `TreeBasedTable` |  |
+| `SetMultimap` | ✅ Supported | `LinkedHashMultimap` |  |
+| `SortedMultiset` | ✅ Supported | `TreeMultiset` |  |
+| `SortedSetMultimap` | ✅ Supported | `TreeMultimap` |  |
+| `Table` | ✅ Supported | `HashBasedTable` | `a.row.column=v` |
+| `TreeBasedTable` | ✅ Supported | — |  |
+| `TreeMultimap` | ✅ Supported | — |  |
+| `TreeMultiset` | ✅ Supported | — |  |
+| `TreeRangeMap` | ✅ Supported | — |  |
+| `TreeRangeSet` | ✅ Supported | — |  |
 
 #### `com.google.common.graph`
 
-| Type | Status | Notes |
-|---|---|---|
-| `AbstractGraph` | ➖ n/a | graph builder, algorithm or abstract base |
-| `AbstractNetwork` | ➖ n/a | graph builder, algorithm or abstract base |
-| `AbstractValueGraph` | ➖ n/a | graph builder, algorithm or abstract base |
-| `ElementOrder` | ➖ n/a | graph builder, algorithm or abstract base |
-| `EndpointPair` | ➖ n/a | graph builder, algorithm or abstract base |
-| `Graph` | ✅ Supported | `a.node=succ1,succ2` (directed adjacency map, self-loops allowed); bound as `MutableGraph` |
-| `GraphBuilder` | ➖ n/a | graph builder, algorithm or abstract base |
-| `Graphs` | ➖ n/a | static utility class |
-| `ImmutableGraph` | ✅ Supported |  |
-| `ImmutableNetwork` | ⛔ Not supported | edges need identities |
-| `ImmutableValueGraph` | ✅ Supported |  |
-| `MutableGraph` | ✅ Supported |  |
-| `MutableNetwork` | ⛔ Not supported | edges need identities |
-| `MutableValueGraph` | ✅ Supported |  |
-| `Network` | ⛔ Not supported | edges need identities, which a property tree cannot express |
-| `NetworkBuilder` | ➖ n/a | graph builder, algorithm or abstract base |
-| `PredecessorsFunction` | ➖ n/a | graph builder, algorithm or abstract base |
-| `SuccessorsFunction` | ➖ n/a | graph builder, algorithm or abstract base |
-| `Traverser` | ➖ n/a | graph builder, algorithm or abstract base |
-| `ValueGraph` | ✅ Supported | `a.node.successor=value`; directed |
-| `ValueGraphBuilder` | ➖ n/a | graph builder, algorithm or abstract base |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `AbstractGraph` | ✅ Supported | `MutableGraph` | `a.node=succ1,succ2`; for APIs that declare the abstract base class |
+| `AbstractValueGraph` | ✅ Supported | `MutableValueGraph` | `a.node.successor=value`; for APIs that declare the abstract base class |
+| `Graph` | ✅ Supported | `MutableGraph` | `a.node=succ1,succ2` (directed adjacency map, self-loops allowed) |
+| `ImmutableGraph` | ✅ Supported | — |  |
+| `ImmutableNetwork` | ⛔ Not supported |  | edges need identities |
+| `ImmutableValueGraph` | ✅ Supported | — |  |
+| `MutableGraph` | ✅ Supported | — |  |
+| `MutableNetwork` | ⛔ Not supported |  | edges need identities |
+| `MutableValueGraph` | ✅ Supported | — |  |
+| `Network` | ⛔ Not supported |  | edges need identities, which a property tree cannot express |
+| `ValueGraph` | ✅ Supported | `MutableValueGraph` | `a.node.successor=value`; directed |
 
 #### `com.google.common.hash`
 
-| Type | Status | Notes |
-|---|---|---|
-| `BloomFilter` | ➖ n/a | hashing behaviour or runtime object |
-| `Funnel` | ➖ n/a | hashing behaviour or runtime object |
-| `Funnels` | ➖ n/a | static utility class |
-| `HashCode` | ✅ Supported | hex string |
-| `HashFunction` | ➖ n/a | hashing behaviour or runtime object |
-| `Hasher` | ➖ n/a | hashing behaviour or runtime object |
-| `Hashing` | ➖ n/a | static utility class |
-| `HashingInputStream` | ➖ n/a | hashing behaviour or runtime object |
-| `HashingOutputStream` | ➖ n/a | hashing behaviour or runtime object |
-| `PrimitiveSink` | ➖ n/a | hashing behaviour or runtime object |
-
-#### `com.google.common.html`
-
-| Type | Status | Notes |
-|---|---|---|
-| `HtmlEscapers` | ➖ n/a | static utility class |
-
-#### `com.google.common.io`
-
-| Type | Status | Notes |
-|---|---|---|
-| `BaseEncoding` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `ByteArrayDataInput` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `ByteArrayDataOutput` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `ByteProcessor` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `ByteSink` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `ByteSource` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `ByteStreams` | ➖ n/a | static utility class |
-| `CharSink` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `CharSource` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `CharStreams` | ➖ n/a | static utility class |
-| `Closeables` | ➖ n/a | static utility class |
-| `Closer` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `CountingInputStream` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `CountingOutputStream` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `FileBackedOutputStream` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `FileWriteMode` | 🟢 Native | enum; Spring Boot binds enums itself |
-| `Files` | ➖ n/a | static utility class |
-| `Flushables` | ➖ n/a | static utility class |
-| `InsecureRecursiveDeleteException` | ➖ n/a | exception type |
-| `LineProcessor` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `LineReader` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `LittleEndianDataInputStream` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `LittleEndianDataOutputStream` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `MoreFiles` | ➖ n/a | static utility class |
-| `PatternFilenameFilter` | ➖ n/a | I/O source, stream or helper (use Spring `Resource` for files) |
-| `RecursiveDeleteOption` | 🟢 Native | enum; Spring Boot binds enums itself |
-| `Resources` | ➖ n/a | static utility class |
-
-#### `com.google.common.math`
-
-| Type | Status | Notes |
-|---|---|---|
-| `BigDecimalMath` | ➖ n/a | static utility class |
-| `BigIntegerMath` | ➖ n/a | static utility class |
-| `DoubleMath` | ➖ n/a | static utility class |
-| `IntMath` | ➖ n/a | static utility class |
-| `LinearTransformation` | ➖ n/a | numeric helper or statistic |
-| `LongMath` | ➖ n/a | static utility class |
-| `PairedStats` | ⛔ Not supported | a computed statistic, not configuration |
-| `PairedStatsAccumulator` | ➖ n/a | numeric helper or statistic |
-| `Quantiles` | ➖ n/a | numeric helper or statistic |
-| `Stats` | ⛔ Not supported | a computed statistic, not configuration |
-| `StatsAccumulator` | ➖ n/a | numeric helper or statistic |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `HashCode` | ✅ Supported | — | hex string |
 
 #### `com.google.common.net`
 
-| Type | Status | Notes |
-|---|---|---|
-| `HostAndPort` | ✅ Supported | `host:port` |
-| `HostSpecifier` | ✅ Supported |  |
-| `HttpHeaders` | ➖ n/a | static utility class |
-| `InetAddresses` | ➖ n/a | static utility class |
-| `InternetDomainName` | ✅ Supported |  |
-| `MediaType` | ✅ Supported | `application/json; charset=utf-8` |
-| `PercentEscaper` | ➖ n/a | helper |
-| `UrlEscapers` | ➖ n/a | static utility class |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `HostAndPort` | ✅ Supported | — | `host:port` |
+| `HostSpecifier` | ✅ Supported | — |  |
+| `InternetDomainName` | ✅ Supported | — |  |
+| `MediaType` | ✅ Supported | — | `application/json; charset=utf-8` |
 
 #### `com.google.common.primitives`
 
-| Type | Status | Notes |
-|---|---|---|
-| `Booleans` | ➖ n/a | static utility class |
-| `Bytes` | ➖ n/a | static utility class |
-| `Chars` | ➖ n/a | static utility class |
-| `Doubles` | ➖ n/a | static utility class |
-| `Floats` | ➖ n/a | static utility class |
-| `ImmutableDoubleArray` | ✅ Supported |  |
-| `ImmutableIntArray` | ✅ Supported | `1,2,3` or indexed |
-| `ImmutableLongArray` | ✅ Supported |  |
-| `Ints` | ➖ n/a | static utility class |
-| `Longs` | ➖ n/a | static utility class |
-| `Primitives` | ➖ n/a | static utility class |
-| `Shorts` | ➖ n/a | static utility class |
-| `SignedBytes` | ➖ n/a | static utility class |
-| `UnsignedBytes` | ➖ n/a | static utility class |
-| `UnsignedInteger` | ✅ Supported |  |
-| `UnsignedInts` | ➖ n/a | static utility class |
-| `UnsignedLong` | ✅ Supported |  |
-| `UnsignedLongs` | ➖ n/a | static utility class |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `ImmutableDoubleArray` | ✅ Supported | — |  |
+| `ImmutableIntArray` | ✅ Supported | — | `1,2,3` or indexed |
+| `ImmutableLongArray` | ✅ Supported | — |  |
+| `UnsignedInteger` | ✅ Supported | — |  |
+| `UnsignedLong` | ✅ Supported | — |  |
 
 #### `com.google.common.reflect`
 
-| Type | Status | Notes |
-|---|---|---|
-| `AbstractInvocationHandler` | ➖ n/a | reflection helper |
-| `ClassPath` | ➖ n/a | reflection helper |
-| `ImmutableTypeToInstanceMap` | ⛔ Not supported | keys are `TypeToken`s |
-| `Invokable` | ➖ n/a | reflection helper |
-| `MutableTypeToInstanceMap` | ⛔ Not supported | keys are `TypeToken`s |
-| `Parameter` | ➖ n/a | reflection helper |
-| `Reflection` | ➖ n/a | static utility class |
-| `TypeParameter` | ➖ n/a | reflection helper |
-| `TypeResolver` | ➖ n/a | reflection helper |
-| `TypeToInstanceMap` | ⛔ Not supported | keys are `TypeToken`s |
-| `TypeToken` | ➖ n/a | reflection helper |
-
-#### `com.google.common.util.concurrent`
-
-| Type | Status | Notes |
-|---|---|---|
-| `AbstractExecutionThreadService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AbstractFuture` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AbstractIdleService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AbstractListeningExecutorService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AbstractScheduledService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AbstractService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AsyncCallable` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AsyncFunction` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AtomicDouble` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AtomicDoubleArray` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `AtomicLongMap` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `Atomics` | ➖ n/a | static utility class |
-| `Callables` | ➖ n/a | static utility class |
-| `ClosingFuture` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `CycleDetectingLockFactory` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ExecutionError` | ➖ n/a | exception type |
-| `ExecutionList` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ExecutionSequencer` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `FakeTimeLimiter` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `FluentFuture` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ForwardingBlockingDeque` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingBlockingQueue` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingExecutorService` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingFuture` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingListenableFuture` | ➖ n/a | decorator base class for your own implementations |
-| `ForwardingListeningExecutorService` | ➖ n/a | decorator base class for your own implementations |
-| `FutureCallback` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `Futures` | ➖ n/a | static utility class |
-| `JdkFutureAdapters` | ➖ n/a | static utility class |
-| `ListenableFuture` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ListenableFutureTask` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ListenableScheduledFuture` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ListeningExecutorService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ListeningScheduledExecutorService` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `Monitor` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `MoreExecutors` | ➖ n/a | static utility class |
-| `RateLimiter` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `Runnables` | ➖ n/a | static utility class |
-| `Service` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ServiceManager` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `SettableFuture` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `SimpleTimeLimiter` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `Striped` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `ThreadFactoryBuilder` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `TimeLimiter` | ➖ n/a | runtime concurrency object (executor, future, limiter, ...) |
-| `UncaughtExceptionHandlers` | ➖ n/a | static utility class |
-| `UncheckedExecutionException` | ➖ n/a | exception type |
-| `UncheckedTimeoutException` | ➖ n/a | exception type |
-| `Uninterruptibles` | ➖ n/a | static utility class |
-
-#### `com.google.common.xml`
-
-| Type | Status | Notes |
-|---|---|---|
-| `XmlEscapers` | ➖ n/a | static utility class |
+| Type | Status | Bound as | Notes |
+|---|---|---|---|
+| `ImmutableTypeToInstanceMap` | ⛔ Not supported |  | keys are `TypeToken`s |
+| `MutableTypeToInstanceMap` | ⛔ Not supported |  | keys are `TypeToken`s |
+| `TypeToInstanceMap` | ⛔ Not supported |  | keys are `TypeToken`s |
 
 ## Building
 

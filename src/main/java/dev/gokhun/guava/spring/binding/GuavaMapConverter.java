@@ -1,27 +1,27 @@
 package dev.gokhun.guava.spring.binding;
 
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.core.convert.TypeDescriptor;
 import org.springframework.core.convert.converter.ConditionalGenericConverter;
 
 /**
- * Converts the {@code LinkedHashMap} supplied by {@link GuavaBindHandler} into the declared
- * Guava map type. Matches the exact declared type, see {@link GuavaCollectionConverter}.
+ * Converts the {@code LinkedHashMap} supplied by {@link GuavaBindHandler} into the declared Guava
+ * map type, and passes a value that already is of the declared type through unchanged.
+ *
+ * <p>Registered for the JDK pair {@code (Map, Map)} and matching by class name, for the reasons
+ * given at {@link GuavaCollectionConverter}.
  */
 final class GuavaMapConverter implements ConditionalGenericConverter {
 
   @Override
   public Set<ConvertiblePair> getConvertibleTypes() {
-    Set<ConvertiblePair> pairs = new LinkedHashSet<>();
-    GuavaTypes.MAPS.keySet().forEach(t -> pairs.add(new ConvertiblePair(Map.class, t)));
-    return pairs;
+    return Set.of(new ConvertiblePair(Map.class, Map.class));
   }
 
   @Override
   public boolean matches(TypeDescriptor sourceType, TypeDescriptor targetType) {
-    return GuavaTypes.MAPS.containsKey(targetType.getType());
+    return GuavaTypes.kind(targetType.getType()) == GuavaTypes.Kind.MAP;
   }
 
   @Override
@@ -30,8 +30,11 @@ final class GuavaMapConverter implements ConditionalGenericConverter {
       return null;
     }
     Class<?> type = targetType.getType();
+    if (type.isInstance(source)) {
+      return source;
+    }
     try {
-      return GuavaTypes.MAPS.get(type).create((Map<?, ?>) source, targetType.getResolvableType());
+      return GuavaTypes.group(type).family().create(type, source, targetType.getResolvableType());
     } catch (RuntimeException ex) {
       throw new IllegalArgumentException(
           "Cannot create " + type.getSimpleName() + " from " + source + ": " + ex.getMessage(), ex);

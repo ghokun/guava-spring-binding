@@ -2,9 +2,59 @@ package dev.gokhun.guava.spring.binding;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.google.common.cache.CacheBuilderSpec;
-import com.google.common.collect.*;
-import com.google.common.graph.*;
+import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.ArrayTable;
+import com.google.common.collect.BiMap;
+import com.google.common.collect.ClassToInstanceMap;
+import com.google.common.collect.ConcurrentHashMultiset;
+import com.google.common.collect.EnumBiMap;
+import com.google.common.collect.EnumHashBiMap;
+import com.google.common.collect.EnumMultiset;
+import com.google.common.collect.HashBasedTable;
+import com.google.common.collect.HashBiMap;
+import com.google.common.collect.HashMultimap;
+import com.google.common.collect.HashMultiset;
+import com.google.common.collect.ImmutableBiMap;
+import com.google.common.collect.ImmutableClassToInstanceMap;
+import com.google.common.collect.ImmutableCollection;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableMultimap;
+import com.google.common.collect.ImmutableMultiset;
+import com.google.common.collect.ImmutableRangeMap;
+import com.google.common.collect.ImmutableRangeSet;
+import com.google.common.collect.ImmutableSetMultimap;
+import com.google.common.collect.ImmutableSortedMultiset;
+import com.google.common.collect.ImmutableTable;
+import com.google.common.collect.LinkedHashMultimap;
+import com.google.common.collect.LinkedHashMultiset;
+import com.google.common.collect.LinkedListMultimap;
+import com.google.common.collect.ListMultimap;
+import com.google.common.collect.MinMaxPriorityQueue;
+import com.google.common.collect.Multimap;
+import com.google.common.collect.Multiset;
+import com.google.common.collect.MutableClassToInstanceMap;
+import com.google.common.collect.Range;
+import com.google.common.collect.RangeMap;
+import com.google.common.collect.RangeSet;
+import com.google.common.collect.RowSortedTable;
+import com.google.common.collect.SetMultimap;
+import com.google.common.collect.SortedMultiset;
+import com.google.common.collect.SortedSetMultimap;
+import com.google.common.collect.Table;
+import com.google.common.collect.TreeBasedTable;
+import com.google.common.collect.TreeMultimap;
+import com.google.common.collect.TreeMultiset;
+import com.google.common.collect.TreeRangeMap;
+import com.google.common.collect.TreeRangeSet;
+import com.google.common.graph.AbstractGraph;
+import com.google.common.graph.AbstractValueGraph;
+import com.google.common.graph.Graph;
+import com.google.common.graph.ImmutableGraph;
+import com.google.common.graph.ImmutableValueGraph;
+import com.google.common.graph.MutableGraph;
+import com.google.common.graph.MutableValueGraph;
+import com.google.common.graph.ValueGraph;
 import com.google.common.hash.HashCode;
 import com.google.common.net.HostAndPort;
 import com.google.common.net.HostSpecifier;
@@ -24,7 +74,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/** One record per family of Guava types. */
+/**
+ * One record per family of Guava types: collections and multisets, maps and bimaps, multimaps,
+ * tables, ranges, graphs (including the abstract base classes), primitive arrays and value types.
+ */
 class AllTypesTest {
 
   private final ApplicationContextRunner runner =
@@ -107,8 +160,7 @@ class AllTypesTest {
       MediaType mediaType,
       HashCode hash,
       UnsignedInteger unsignedInt,
-      UnsignedLong unsignedLong,
-      CacheBuilderSpec cacheSpec) {}
+      UnsignedLong unsignedLong) {}
 
   @ConfigurationProperties("g")
   record Graphs(
@@ -117,7 +169,9 @@ class AllTypesTest {
       ImmutableGraph<String> immutableGraph,
       ValueGraph<String, Integer> valueGraph,
       MutableValueGraph<String, Integer> mutableValueGraph,
-      ImmutableValueGraph<String, Integer> immutableValueGraph) {}
+      ImmutableValueGraph<String, Integer> immutableValueGraph,
+      AbstractGraph<String> abstractGraph,
+      AbstractValueGraph<String, Integer> abstractValueGraph) {}
 
   @EnableConfigurationProperties({Graphs.class, Collections.class, Maps.class, Multimaps.class, Tables.class, Ranges.class, Values.class})
   static class Config {}
@@ -295,8 +349,7 @@ class AllTypesTest {
             "v.media-type=application/json; charset=utf-8",
             "v.hash=cafebabe",
             "v.unsigned-int=4294967295",
-            "v.unsigned-long=18446744073709551615",
-            "v.cache-spec=maximumSize=10,expireAfterWrite=5m")
+            "v.unsigned-long=18446744073709551615")
         .run(
             ctx -> {
               Values v = ctx.getBean(Values.class);
@@ -312,7 +365,6 @@ class AllTypesTest {
               assertThat(v.hash()).isEqualTo(HashCode.fromString("cafebabe"));
               assertThat(v.unsignedInt()).isEqualTo(UnsignedInteger.MAX_VALUE);
               assertThat(v.unsignedLong()).isEqualTo(UnsignedLong.MAX_VALUE);
-              assertThat(v.cacheSpec()).isEqualTo(CacheBuilderSpec.parse("maximumSize=10,expireAfterWrite=5m"));
             });
   }
 
@@ -325,7 +377,9 @@ class AllTypesTest {
             "g.immutable-graph.x=y",
             "g.value-graph.a.b=5", "g.value-graph.b.c=7",
             "g.mutable-value-graph.a.b=1",
-            "g.immutable-value-graph.a.b=9")
+            "g.immutable-value-graph.a.b=9",
+            "g.abstract-graph.a=b",
+            "g.abstract-value-graph.a.b=3")
         .run(
             ctx -> {
               Graphs g = ctx.getBean(Graphs.class);
@@ -339,6 +393,8 @@ class AllTypesTest {
               assertThat(g.mutableValueGraph().edgeValue("a", "b")).hasValue(1);
               assertThat(g.immutableValueGraph()).isInstanceOf(ImmutableValueGraph.class);
               assertThat(g.immutableValueGraph().edgeValue("a", "b")).hasValue(9);
+              assertThat(g.abstractGraph().hasEdgeConnecting("a", "b")).isTrue();
+              assertThat(g.abstractValueGraph().edgeValue("a", "b")).hasValue(3);
             });
   }
 }

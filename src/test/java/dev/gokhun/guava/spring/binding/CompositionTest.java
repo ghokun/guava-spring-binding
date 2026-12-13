@@ -2,7 +2,15 @@ package dev.gokhun.guava.spring.binding;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.google.common.collect.*;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableRangeSet;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.ImmutableSetMultimap;
+import com.google.common.collect.ImmutableTable;
+import com.google.common.collect.Multimap;
+import com.google.common.collect.Range;
 import com.google.common.net.HostAndPort;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -11,7 +19,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/** Guava types nested in each other, JavaBean binding of the non-collection types, YAML, errors. */
+/** Guava types nested in each other, JavaBean binding of the non-collection types, YAML and error messages. */
 class CompositionTest {
 
   private final ApplicationContextRunner runner =
@@ -49,7 +57,6 @@ class CompositionTest {
   record Bad(
       Range<Integer> range,
       HostAndPort host,
-      ImmutableSortedSet<Object> unorderable,
       ImmutableListMultimap<String, Integer> multimap) {}
 
   @EnableConfigurationProperties({Nested.class, BeanProps.class})

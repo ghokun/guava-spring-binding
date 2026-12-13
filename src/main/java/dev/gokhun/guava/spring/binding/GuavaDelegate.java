@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 
 /**
  * Marker placed on the {@code Bindable} that {@link GuavaBindHandler} substitutes for Guava types
- * the binder cannot populate itself (multimaps, tables, ranges, ...). {@link #value()} is the
+ * the binder cannot populate itself (multimaps, tables, ranges, graphs, primitive arrays, ...). {@link #value()} is the
  * originally declared type.
  */
 @Documented

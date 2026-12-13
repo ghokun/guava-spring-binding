@@ -17,7 +17,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.SpringBootConfiguration;
 
-/** Full Spring Boot context: the auto-configuration is found via the imports file, not by hand. */
+/**
+ * Full Spring Boot context: the auto-configuration is found through the {@code .imports} file, and
+ * values come from {@code application.yml} and {@code application.properties} on the classpath.
+ */
 @SpringBootTest(classes = SpringBootIntegrationTest.App.class)
 class SpringBootIntegrationTest {
 

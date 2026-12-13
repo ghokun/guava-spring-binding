@@ -1,6 +1,7 @@
 package dev.gokhun.guava.spring.binding;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationPropertiesBindHandlerAdvisor;
@@ -11,10 +12,28 @@ import org.springframework.core.convert.converter.GenericConverter;
 /**
  * Auto-configuration that lets {@code @ConfigurationProperties} bind to Guava types.
  *
- * <p>Disable with {@code guava.spring.binding.enabled=false}, or replace an individual piece by
- * declaring a bean with the same name (every bean here is {@code @ConditionalOnMissingBean} by name).
+ * <p>Registers three kinds of pieces, see {@link GuavaBindHandler} for how they fit together:
+ *
+ * <ul>
+ *   <li>converters from the binder's intermediate {@code List}, {@code Map} or {@code String} to
+ *       the declared Guava type ({@code guavaCollectionConverter}, {@code guavaMapConverter},
+ *       {@code guavaScalarConverter}, {@code guavaRangeConverter});
+ *   <li>a pass-through converter for values the bind handler already built
+ *       ({@code guavaDelegateConverter});
+ *   <li>the {@link ConfigurationPropertiesBindHandlerAdvisor} that installs the bind handler
+ *       ({@code guavaBindHandlerAdvisor}).
+ * </ul>
+ *
+ * <p>Guava classes are loaded lazily: this class and the converters reference none, and the
+ * classes for a group of types (graphs, multimaps, ...) are loaded only when a type of that group is
+ * bound. The configuration is skipped altogether when Guava is not on the classpath.
+ *
+ * <p>Disable everything with {@code guava.spring.binding.enabled=false}, exclude this class, or
+ * replace an individual piece by declaring a bean with the same name (every bean here is
+ * {@code @ConditionalOnMissingBean} by name).
  */
 @AutoConfiguration
+@ConditionalOnClass(name = "com.google.common.collect.ImmutableList")
 @ConditionalOnProperty(
     prefix = "guava.spring.binding",
     name = "enabled",

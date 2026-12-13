@@ -1,55 +1,30 @@
 package dev.gokhun.guava.spring.binding;
 
-import com.google.common.cache.CacheBuilderSpec;
-import com.google.common.hash.HashCode;
-import com.google.common.net.HostAndPort;
-import com.google.common.net.HostSpecifier;
-import com.google.common.net.InternetDomainName;
-import com.google.common.net.MediaType;
-import com.google.common.primitives.UnsignedInteger;
-import com.google.common.primitives.UnsignedLong;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import org.springframework.core.convert.TypeDescriptor;
 import org.springframework.core.convert.converter.ConditionalGenericConverter;
 
-/** Converts a single {@code String} property value to a Guava value type. */
+/**
+ * Converts a single {@code String} property value to a Guava value type: {@code HostAndPort},
+ * {@code HostSpecifier}, {@code InternetDomainName}, {@code MediaType}, {@code HashCode},
+ * {@code UnsignedInteger} and {@code UnsignedLong}. An empty value converts to {@code null}, and a
+ * value that cannot be parsed fails with a message naming the input and the target type.
+ *
+ * <p>Registered for {@code (String, Object)} and, because Spring's number converter claims every
+ * {@code Number} target, {@code (String, Number)}; matches by class name, see
+ * {@link GuavaCollectionConverter}.
+ */
 final class GuavaScalarConverter implements ConditionalGenericConverter {
-
-  static final Map<Class<?>, Function<String, Object>> PARSERS = new LinkedHashMap<>();
-
-  static {
-    PARSERS.put(HostAndPort.class, HostAndPort::fromString);
-    PARSERS.put(
-        HostSpecifier.class,
-        text -> {
-          try {
-            return HostSpecifier.from(text);
-          } catch (java.text.ParseException ex) {
-            throw new IllegalArgumentException(ex.getMessage(), ex);
-          }
-        });
-    PARSERS.put(InternetDomainName.class, InternetDomainName::from);
-    PARSERS.put(MediaType.class, MediaType::parse);
-    PARSERS.put(HashCode.class, HashCode::fromString);
-    PARSERS.put(UnsignedInteger.class, UnsignedInteger::valueOf);
-    PARSERS.put(UnsignedLong.class, UnsignedLong::valueOf);
-    PARSERS.put(CacheBuilderSpec.class, CacheBuilderSpec::parse);
-  }
 
   @Override
   public Set<ConvertiblePair> getConvertibleTypes() {
-    Set<ConvertiblePair> pairs = new LinkedHashSet<>();
-    PARSERS.keySet().forEach(t -> pairs.add(new ConvertiblePair(String.class, t)));
-    return pairs;
+    return Set.of(
+        new ConvertiblePair(String.class, Object.class), new ConvertiblePair(String.class, Number.class));
   }
 
   @Override
   public boolean matches(TypeDescriptor sourceType, TypeDescriptor targetType) {
-    return PARSERS.containsKey(targetType.getType());
+    return GuavaTypes.kind(targetType.getType()) == GuavaTypes.Kind.SCALAR;
   }
 
   @Override
@@ -63,7 +38,7 @@ final class GuavaScalarConverter implements ConditionalGenericConverter {
     }
     Class<?> type = targetType.getType();
     try {
-      return PARSERS.get(type).apply(text);
+      return GuavaTypes.group(type).family().create(type, text, targetType.getResolvableType());
     } catch (RuntimeException ex) {
       throw new IllegalArgumentException(
           "Cannot parse '" + text + "' as " + type.getSimpleName() + ": " + ex.getMessage(), ex);

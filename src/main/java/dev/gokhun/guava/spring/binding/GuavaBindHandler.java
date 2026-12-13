@@ -9,6 +9,7 @@ import org.springframework.boot.context.properties.bind.BindContext;
 import org.springframework.boot.context.properties.bind.BindHandler;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
+import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotationUtils;
 
 /**
@@ -16,15 +17,15 @@ import org.springframework.core.annotation.AnnotationUtils;
  * populate types it can instantiate and recognise as a {@code Map}, {@code Collection} or array:
  *
  * <ol>
- *   <li><b>Guava maps</b> ({@link GuavaTypes#MAPS}): supplies a mutable {@code LinkedHashMap}
+ *   <li><b>Guava maps</b> ({@link GuavaTypes.Kind#MAP}): supplies a mutable {@code LinkedHashMap}
  *       placeholder. Boot's {@code MapBinder} instantiates the declared map type directly unless the
  *       target already has a value, which fails for Guava's maps (no public constructor). The
  *       placeholder is filled by the binder and then converted by {@link GuavaMapConverter}.
  *       {@code withSuppliedValue} is used on purpose: {@code withExistingValue} verifies the value
  *       is an instance of the declared type, which a {@code LinkedHashMap} is not.
- *   <li><b>Everything else</b> ({@link GuavaDelegates}): multimaps, tables, ranges, primitive
- *       arrays and Guava's {@code Optional} are not maps or collections, so the binder would try to
- *       bind them as JavaBeans. The target is replaced by a binder-friendly intermediate type
+ *   <li><b>Everything else</b> ({@link GuavaTypes.Kind#DELEGATE}): multimaps, tables, ranges, graphs,
+ *       primitive arrays and Guava's {@code Optional} are not maps or collections, so the binder
+ *       would try to bind them as JavaBeans. The target is replaced by a binder-friendly intermediate type
  *       (for example {@code Map<K, List<V>>} for a {@code Multimap}); {@link #onSuccess} builds
  *       the real value, and {@link GuavaDelegateConverter} lets Boot's final
  *       {@code convert(result, target)} step accept it.
@@ -41,17 +42,17 @@ final class GuavaBindHandler extends AbstractBindHandler {
   public <T> Bindable<T> onStart(
       ConfigurationPropertyName name, Bindable<T> target, BindContext context) {
     Class<?> type = target.getType().resolve(Object.class);
-    GuavaDelegates.Delegate delegate = GuavaDelegates.DELEGATES.get(type);
-    if (delegate != null) {
+    GuavaTypes.Group group = GuavaTypes.group(type);
+    if (group != null && group.kind() == GuavaTypes.Kind.DELEGATE) {
       Annotation marker =
           AnnotationUtils.synthesizeAnnotation(Map.of("value", type), GuavaDelegate.class, null);
       Annotation[] annotations = Arrays.copyOf(target.getAnnotations(), target.getAnnotations().length + 1);
       annotations[annotations.length - 1] = marker;
       Bindable<?> replacement =
-          Bindable.of(delegate.intermediate().apply(target.getType())).withAnnotations(annotations);
+          Bindable.of(group.family().shape(type, target.getType())).withAnnotations(annotations);
       return super.onStart(name, (Bindable<T>) replacement, context);
     }
-    if (target.getValue() == null && GuavaTypes.isMap(type)) {
+    if (group != null && group.kind() == GuavaTypes.Kind.MAP && target.getValue() == null) {
       return super.onStart(name, target.withSuppliedValue(() -> (T) new LinkedHashMap<>()), context);
     }
     return super.onStart(name, target, context);
@@ -62,12 +63,12 @@ final class GuavaBindHandler extends AbstractBindHandler {
       ConfigurationPropertyName name, Bindable<?> target, BindContext context, Object result) {
     GuavaDelegate marker = target.getAnnotation(GuavaDelegate.class);
     if (marker != null && !marker.value().isInstance(result)) {
-      GuavaDelegates.Delegate delegate = GuavaDelegates.DELEGATES.get(marker.value());
+      Class<?> type = marker.value();
       try {
-        result = delegate.create().apply(result);
+        result = GuavaTypes.group(type).family().create(type, result, ResolvableType.forClass(type));
       } catch (RuntimeException ex) {
         throw new IllegalArgumentException(
-            "Cannot create " + marker.value().getSimpleName() + " from " + result + ": " + ex.getMessage(), ex);
+            "Cannot create " + type.getSimpleName() + " from " + result + ": " + ex.getMessage(), ex);
       }
     }
     return super.onSuccess(name, target, context, result);

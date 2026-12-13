@@ -1,7 +1,6 @@
 package dev.gokhun.guava.spring.binding;
 
 import com.google.common.collect.BoundType;
-import com.google.common.collect.Range;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -13,23 +12,28 @@ import org.springframework.core.convert.converter.ConditionalGenericConverter;
  * Parses the string form of a Guava range, as printed by {@code Range.toString()}: {@code [1..5)},
  * {@code (1..5]}, {@code [1..+∞)}, {@code (-∞..5]}, {@code (-∞..+∞)}; {@code ..} may also be
  * written {@code ...}. Endpoints are converted to the range's declared endpoint type.
+ *
+ * <p>Produces a {@code Range} when that is the target (for example a {@code @DefaultValue} on a
+ * {@code Range} parameter), and a {@link RangeSpec} when the target is the intermediate shape that
+ * {@link GuavaBindHandler} binds {@code Range}, {@code RangeSet} and {@code RangeMap} properties as.
+ * Registered for {@code (String, Object)} and matched by class name, see
+ * {@link GuavaCollectionConverter}.
  */
 final class GuavaRangeConverter implements ConditionalGenericConverter {
 
   private static final Pattern RANGE =
       Pattern.compile("^([\\[(])\\s*(.*?)\\s*\\.\\.\\.?\\s*(.*?)\\s*([\\])])$");
 
+  private static final String RANGE_TYPE = "com.google.common.collect.Range";
+
   @Override
   public Set<ConvertiblePair> getConvertibleTypes() {
-    return Set.of(
-        new ConvertiblePair(String.class, RangeSpec.class),
-        // Needed for comma-separated elements, e.g. a RangeSet bound from "[1..2], [5..6]"
-        new ConvertiblePair(String.class, Range.class));
+    return Set.of(new ConvertiblePair(String.class, Object.class));
   }
 
   @Override
   public boolean matches(TypeDescriptor sourceType, TypeDescriptor targetType) {
-    return targetType.getType() == Range.class || targetType.getType() == RangeSpec.class;
+    return targetType.getType() == RangeSpec.class || RANGE_TYPE.equals(targetType.getType().getName());
   }
 
   @Override
@@ -53,7 +57,7 @@ final class GuavaRangeConverter implements ConditionalGenericConverter {
             (Comparable<?>) upper,
             "[".equals(m.group(1)) ? BoundType.CLOSED : BoundType.OPEN,
             "]".equals(m.group(4)) ? BoundType.CLOSED : BoundType.OPEN);
-    return Range.class == targetType.getType() ? spec.toRange() : spec;
+    return RANGE_TYPE.equals(targetType.getType().getName()) ? spec.toRange() : spec;
   }
 
   private static Object endpoint(String text, TypeDescriptor type) {

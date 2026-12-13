@@ -1,172 +1,139 @@
 package dev.gokhun.guava.spring.binding;
 
-import com.google.common.collect.BiMap;
-import com.google.common.collect.ConcurrentHashMultiset;
-import com.google.common.collect.EnumBiMap;
-import com.google.common.collect.EnumMultiset;
-import com.google.common.collect.ImmutableClassToInstanceMap;
-import com.google.common.collect.ClassToInstanceMap;
-import com.google.common.collect.MutableClassToInstanceMap;
-import com.google.common.collect.EnumHashBiMap;
-import com.google.common.collect.HashBiMap;
-import com.google.common.collect.HashMultiset;
-import com.google.common.collect.ImmutableBiMap;
-import com.google.common.collect.ImmutableCollection;
-import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.ImmutableMultiset;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.ImmutableSortedMap;
-import com.google.common.collect.ImmutableSortedMultiset;
-import com.google.common.collect.ImmutableSortedSet;
-import com.google.common.collect.LinkedHashMultiset;
-import com.google.common.collect.MinMaxPriorityQueue;
-import com.google.common.collect.Multiset;
-import com.google.common.collect.SortedMultiset;
-import com.google.common.collect.TreeMultiset;
-import java.util.Collection;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
-import org.springframework.boot.convert.ApplicationConversionService;
-import org.springframework.core.ResolvableType;
+import java.util.function.Supplier;
 
 /**
- * Registry of the Guava types that are bound from a plain {@link Collection} or {@link Map}.
+ * Registry of the Guava types this library binds, keyed by <em>class name</em>.
  *
- * <p>Spring Boot's binder always builds a {@code java.util.List} for collection-like targets and
- * (once a placeholder is supplied, see {@link GuavaBindHandler}) a {@code LinkedHashMap} for
- * map-like targets. The factories here turn that intermediate object into the declared Guava type.
- * Each factory also receives the declared {@link ResolvableType} so that types which need runtime
- * class tokens (for example {@link EnumBiMap}) can read them from the generics.
+ * <p>Nothing here references a Guava class: types are strings and each group of types is built by a
+ * {@link GuavaFamily} that is instantiated on first use. A consumer that binds only an
+ * {@code ImmutableList} therefore never loads the graph, multimap, range or net classes, and the
+ * auto-configuration is safe on a Guava version that lacks some of them.
+ *
+ * <table>
+ *   <caption>Intermediate shapes of {@link Kind#DELEGATE} types</caption>
+ *   <tr><th>Declared type</th><th>Bound as</th></tr>
+ *   <tr><td>{@code Multimap<K, V>} and its subtypes</td><td>{@code Map<K, List<V>>}</td></tr>
+ *   <tr><td>{@code Table<R, C, V>} and its subtypes</td><td>{@code Map<R, Map<C, V>>}</td></tr>
+ *   <tr><td>{@code Range<C>}</td><td>{@link RangeSpec}</td></tr>
+ *   <tr><td>{@code RangeSet<C>} and its subtypes</td><td>{@code List<RangeSpec<C>>}</td></tr>
+ *   <tr><td>{@code RangeMap<K, V>} and its subtypes</td><td>{@code List<RangeEntry<K, V>>}</td></tr>
+ *   <tr><td>{@code Graph<N>}, {@code AbstractGraph<N>} and subtypes</td><td>{@code Map<N, List<N>>}</td></tr>
+ *   <tr><td>{@code ValueGraph<N, V>}, {@code AbstractValueGraph<N, V>} and subtypes</td>
+ *       <td>{@code Map<N, Map<N, V>>}</td></tr>
+ *   <tr><td>{@code ImmutableIntArray}, {@code ImmutableLongArray}, {@code ImmutableDoubleArray}</td>
+ *       <td>{@code List<Integer>}, {@code List<Long>}, {@code List<Double>}</td></tr>
+ *   <tr><td>Guava {@code Optional<T>}</td><td>{@code T}</td></tr>
+ * </table>
  */
 final class GuavaTypes {
 
-  /** Creates a Guava value from the binder's intermediate object. */
-  @FunctionalInterface
-  interface Factory<S> {
-    Object create(S source, ResolvableType target);
+  /** How the binder produces a type. */
+  enum Kind {
+    /** Bound by Boot's collection binder as a {@code List}, then converted. */
+    COLLECTION,
+    /** Bound by Boot's map binder into a placeholder {@code LinkedHashMap}, then converted. */
+    MAP,
+    /** Not a collection or map: bound as an intermediate shape and built in {@code onSuccess}. */
+    DELEGATE,
+    /** Converted from a single {@code String}. */
+    SCALAR
   }
 
-  static final Map<Class<?>, Factory<Collection<?>>> COLLECTIONS = new LinkedHashMap<>();
-  static final Map<Class<?>, Factory<Map<?, ?>>> MAPS = new LinkedHashMap<>();
+  /** A group of types built by one {@link GuavaFamily}. */
+  static final class Group {
+    private final Kind kind;
+    private final Supplier<GuavaFamily> factory;
+    private volatile GuavaFamily family;
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static void collection(Class<?> type, Factory<Collection<?>> factory) {
-    COLLECTIONS.put(type, factory);
-  }
-
-  private static void map(Class<?> type, Factory<Map<?, ?>> factory) {
-    MAPS.put(type, factory);
-  }
-
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static Class<? extends Enum> enumType(ResolvableType target, int index) {
-    Class<?> resolved = target.as(Map.class).getGeneric(index).resolve();
-    if (resolved == null || !resolved.isEnum()) {
-      throw new IllegalArgumentException(
-          "Generic parameter " + index + " of " + target + " must be an enum type");
+    private Group(Kind kind, Supplier<GuavaFamily> factory) {
+      this.kind = kind;
+      this.factory = factory;
     }
-    return (Class<? extends Enum>) resolved;
-  }
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static <T extends Comparable> Iterable<T> comparable(Collection<?> source) {
-    return (Iterable<T>) source;
-  }
+    Kind kind() {
+      return kind;
+    }
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static Map rawMap(Map<?, ?> source) {
-    return source;
-  }
-
-  static {
-    collection(ImmutableCollection.class, (s, t) -> ImmutableList.copyOf(s));
-    collection(ImmutableList.class, (s, t) -> ImmutableList.copyOf(s));
-    collection(ImmutableSet.class, (s, t) -> ImmutableSet.copyOf(s));
-    collection(ImmutableSortedSet.class, (s, t) -> ImmutableSortedSet.copyOf(comparable(s)));
-    collection(ImmutableMultiset.class, (s, t) -> ImmutableMultiset.copyOf(s));
-    collection(
-        ImmutableSortedMultiset.class, (s, t) -> ImmutableSortedMultiset.copyOf(comparable(s)));
-    collection(Multiset.class, (s, t) -> LinkedHashMultiset.create(s));
-    collection(HashMultiset.class, (s, t) -> HashMultiset.create(s));
-    collection(LinkedHashMultiset.class, (s, t) -> LinkedHashMultiset.create(s));
-    collection(ConcurrentHashMultiset.class, (s, t) -> ConcurrentHashMultiset.create(s));
-    collection(SortedMultiset.class, (s, t) -> TreeMultiset.create(comparable(s)));
-    collection(TreeMultiset.class, (s, t) -> TreeMultiset.create(comparable(s)));
-    collection(
-        EnumMultiset.class,
-        (s, t) -> {
-          Class<?> element = t.as(Collection.class).getGeneric(0).resolve();
-          if (element == null || !element.isEnum()) {
-            throw new IllegalArgumentException("Element type of " + t + " must be an enum");
+    /** The family, created (and its Guava classes loaded) on first call. */
+    GuavaFamily family() {
+      GuavaFamily result = family;
+      if (result == null) {
+        synchronized (this) {
+          result = family;
+          if (result == null) {
+            result = factory.get();
+            family = result;
           }
-          EnumMultiset<?> result = EnumMultiset.create((Class) element);
-          addAll(result, s);
-          return result;
-        });
-    collection(MinMaxPriorityQueue.class, (s, t) -> MinMaxPriorityQueue.create(comparable(s)));
-
-    map(ImmutableMap.class, (s, t) -> ImmutableMap.copyOf(s));
-    map(ImmutableSortedMap.class, (s, t) -> ImmutableSortedMap.copyOf(rawMap(s)));
-    map(ImmutableClassToInstanceMap.class, (s, t) -> ImmutableClassToInstanceMap.copyOf(valuesAsKeyTypes(s)));
-    map(ClassToInstanceMap.class, (s, t) -> mutableClassToInstanceMap(s));
-    map(MutableClassToInstanceMap.class, (s, t) -> mutableClassToInstanceMap(s));
-    map(ImmutableBiMap.class, (s, t) -> ImmutableBiMap.copyOf(s));
-    map(BiMap.class, (s, t) -> HashBiMap.create(s));
-    map(HashBiMap.class, (s, t) -> HashBiMap.create(s));
-    map(
-        EnumBiMap.class,
-        (s, t) -> {
-          EnumBiMap<?, ?> result = EnumBiMap.create(enumType(t, 0), enumType(t, 1));
-          putAll(result, s);
-          return result;
-        });
-    map(
-        EnumHashBiMap.class,
-        (s, t) -> {
-          EnumHashBiMap<?, ?> result = EnumHashBiMap.create(enumType(t, 0));
-          putAll(result, s);
-          return result;
-        });
+        }
+      }
+      return result;
+    }
   }
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static void addAll(Collection target, Collection<?> source) {
-    target.addAll(source);
+  private static final Map<String, Group> GROUPS = new HashMap<>();
+
+  private static final String COLLECT = "com.google.common.collect.";
+  private static final String GRAPH = "com.google.common.graph.";
+  private static final String PRIMITIVES = "com.google.common.primitives.";
+  private static final String NET = "com.google.common.net.";
+
+  private static void register(Kind kind, Supplier<GuavaFamily> factory, String prefix, String... names) {
+    Group group = new Group(kind, factory);
+    for (String name : names) {
+      GROUPS.put(prefix + name, group);
+    }
   }
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static MutableClassToInstanceMap<?> mutableClassToInstanceMap(Map<?, ?> source) {
-    MutableClassToInstanceMap result = MutableClassToInstanceMap.create();
-    valuesAsKeyTypes(source).forEach((k, v) -> result.putInstance((Class) k, v));
-    return result;
+  // The suppliers are lambdas, not constructor references: a constructor reference would resolve
+  // (load) the family class while this class initializes.
+  static {
+    register(Kind.COLLECTION, () -> new ImmutableCollections(), COLLECT,
+        "ImmutableCollection", "ImmutableList", "ImmutableSet", "ImmutableSortedSet");
+    register(Kind.COLLECTION, () -> new Multisets(), COLLECT,
+        "ImmutableMultiset", "ImmutableSortedMultiset", "Multiset", "SortedMultiset", "HashMultiset",
+        "LinkedHashMultiset", "TreeMultiset", "ConcurrentHashMultiset", "EnumMultiset");
+    register(Kind.COLLECTION, () -> new PriorityQueues(), COLLECT, "MinMaxPriorityQueue");
+
+    register(Kind.MAP, () -> new ImmutableMaps(), COLLECT, "ImmutableMap", "ImmutableSortedMap");
+    register(Kind.MAP, () -> new BiMaps(), COLLECT,
+        "ImmutableBiMap", "BiMap", "HashBiMap", "EnumBiMap", "EnumHashBiMap");
+    register(Kind.MAP, () -> new ClassToInstanceMaps(), COLLECT,
+        "ImmutableClassToInstanceMap", "ClassToInstanceMap", "MutableClassToInstanceMap");
+
+    register(Kind.DELEGATE, () -> new Multimaps(), COLLECT,
+        "Multimap", "ListMultimap", "SetMultimap", "SortedSetMultimap", "ArrayListMultimap",
+        "HashMultimap", "LinkedHashMultimap", "LinkedListMultimap", "TreeMultimap",
+        "ImmutableMultimap", "ImmutableListMultimap", "ImmutableSetMultimap");
+    register(Kind.DELEGATE, () -> new Tables(), COLLECT,
+        "Table", "HashBasedTable", "RowSortedTable", "TreeBasedTable", "ArrayTable", "ImmutableTable");
+    register(Kind.DELEGATE, () -> new Ranges(), COLLECT,
+        "Range", "RangeSet", "TreeRangeSet", "ImmutableRangeSet", "RangeMap", "TreeRangeMap",
+        "ImmutableRangeMap");
+    register(Kind.DELEGATE, () -> new Graphs(), GRAPH,
+        "Graph", "AbstractGraph", "MutableGraph", "ImmutableGraph", "ValueGraph",
+        "AbstractValueGraph", "MutableValueGraph", "ImmutableValueGraph");
+    register(Kind.DELEGATE, () -> new PrimitiveArrays(), PRIMITIVES,
+        "ImmutableIntArray", "ImmutableLongArray", "ImmutableDoubleArray");
+    register(Kind.DELEGATE, () -> new GuavaOptionals(), "com.google.common.base.", "Optional");
+
+    register(Kind.SCALAR, () -> new NetValues(), NET,
+        "HostAndPort", "HostSpecifier", "InternetDomainName", "MediaType");
+    register(Kind.SCALAR, () -> new HashValues(), "com.google.common.hash.", "HashCode");
+    register(Kind.SCALAR, () -> new UnsignedValues(), PRIMITIVES, "UnsignedInteger", "UnsignedLong");
   }
 
-  /**
-   * A ClassToInstanceMap's value type depends on its key, but the binder only knows the declared
-   * value type (e.g. {@code Number}). Converts each value to its key's class.
-   */
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static Map valuesAsKeyTypes(Map<?, ?> source) {
-    Map result = new LinkedHashMap();
-    source.forEach(
-        (k, v) -> {
-          Class<?> type = (Class<?>) k;
-          result.put(
-              k,
-              type.isInstance(v) ? v : ApplicationConversionService.getSharedInstance().convert(v, type));
-        });
-    return result;
+  /** The group of {@code type}, or {@code null} if this library does not bind it. */
+  static Group group(Class<?> type) {
+    return GROUPS.get(type.getName());
   }
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static void putAll(Map target, Map<?, ?> source) {
-    target.putAll(source);
-  }
-
-  /** Returns true if {@code type} is a Guava map-like type that this library binds. */
-  static boolean isMap(Class<?> type) {
-    return MAPS.containsKey(type);
+  /** The kind of {@code type}, or {@code null} if this library does not bind it. */
+  static Kind kind(Class<?> type) {
+    Group group = group(type);
+    return group != null ? group.kind() : null;
   }
 
   private GuavaTypes() {}

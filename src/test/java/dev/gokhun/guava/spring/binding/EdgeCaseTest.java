@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/** Missing, empty, default and invalid values, plus opt-out. */
+/** Missing, empty, default and invalid values for collections and maps, plus opt-out. */
 class EdgeCaseTest {
 
   private final ApplicationContextRunner runner =
