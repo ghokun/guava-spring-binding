@@ -23,7 +23,14 @@ import org.springframework.core.ResolvableType;
 final class Graphs implements GuavaFamily {
 
   private static boolean isValueGraph(Class<?> type) {
-    return type.getSimpleName().endsWith("ValueGraph");
+    return switch (type.getName()) {
+      case GuavaNames.VALUE_GRAPH,
+          GuavaNames.ABSTRACT_VALUE_GRAPH,
+          GuavaNames.MUTABLE_VALUE_GRAPH,
+          GuavaNames.IMMUTABLE_VALUE_GRAPH ->
+          true;
+      default -> false;
+    };
   }
 
   @Override
@@ -39,7 +46,9 @@ final class Graphs implements GuavaFamily {
   @Override
   @SuppressWarnings("unchecked")
   public Object create(Class<?> type, Object source, ResolvableType declared) {
-    boolean immutable = type.getSimpleName().startsWith("Immutable");
+    boolean immutable =
+        type.getName().equals(GuavaNames.IMMUTABLE_GRAPH)
+            || type.getName().equals(GuavaNames.IMMUTABLE_VALUE_GRAPH);
     if (isValueGraph(type)) {
       MutableValueGraph<Object, Object> graph = ValueGraphBuilder.directed().allowsSelfLoops(true).build();
       ((Map<Object, Map<Object, Object>>) source)

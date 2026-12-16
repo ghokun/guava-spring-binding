@@ -18,22 +18,22 @@ final class Multisets implements GuavaFamily {
   @SuppressWarnings({"unchecked", "rawtypes"})
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     Collection<?> elements = (Collection<?>) source;
-    switch (type.getSimpleName()) {
-      case "ImmutableMultiset":
+    switch (type.getName()) {
+      case GuavaNames.IMMUTABLE_MULTISET:
         return ImmutableMultiset.copyOf(elements);
-      case "ImmutableSortedMultiset":
+      case GuavaNames.IMMUTABLE_SORTED_MULTISET:
         return ImmutableSortedMultiset.copyOf(Shapes.comparable(elements));
-      case "Multiset":
-      case "LinkedHashMultiset":
+      case GuavaNames.MULTISET:
+      case GuavaNames.LINKED_HASH_MULTISET:
         return LinkedHashMultiset.create(elements);
-      case "HashMultiset":
+      case GuavaNames.HASH_MULTISET:
         return HashMultiset.create(elements);
-      case "ConcurrentHashMultiset":
+      case GuavaNames.CONCURRENT_HASH_MULTISET:
         return ConcurrentHashMultiset.create(elements);
-      case "SortedMultiset":
-      case "TreeMultiset":
+      case GuavaNames.SORTED_MULTISET:
+      case GuavaNames.TREE_MULTISET:
         return TreeMultiset.create(Shapes.comparable(elements));
-      case "EnumMultiset":
+      case GuavaNames.ENUM_MULTISET:
         Class<?> element = declared.as(Collection.class).getGeneric(0).resolve();
         if (element == null || !element.isEnum()) {
           throw new IllegalArgumentException("Element type of " + declared + " must be an enum");

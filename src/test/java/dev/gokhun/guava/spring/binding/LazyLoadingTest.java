@@ -59,6 +59,7 @@ class LazyLoadingTest {
   void bindingAnImmutableListLoadsNothingElseFromGuava() throws Exception {
     Set<String> classes = loadedClasses("list");
     assertThat(classes).contains("dev.gokhun.guava.spring.binding.ImmutableCollections");
+    assertThat(classes).doesNotContain("dev.gokhun.guava.spring.binding.GuavaNames");
     assertThat(matching(classes, OTHER_GUAVA_PACKAGES)).isEmpty();
     assertThat(matching(classes, OTHER_FAMILIES)).isEmpty();
     assertThat(matching(classes, "com\\.google\\.common\\.collect\\.(.*Multimap|.*Table|.*Range.*|.*BiMap|"
@@ -70,6 +71,7 @@ class LazyLoadingTest {
   void bindingAMultimapLoadsOnlyTheMultimapFamily() throws Exception {
     Set<String> classes = loadedClasses("multimap");
     assertThat(classes).contains("dev.gokhun.guava.spring.binding.Multimaps");
+    assertThat(classes).doesNotContain("dev.gokhun.guava.spring.binding.GuavaNames");
     assertThat(matching(classes, OTHER_GUAVA_PACKAGES)).isEmpty();
     assertThat(matching(classes, OTHER_FAMILIES.replace("Multimaps|", ""))).isEmpty();
     assertThat(matching(classes, "dev\\.gokhun\\.guava\\.spring\\.binding\\.ImmutableCollections")).isEmpty();

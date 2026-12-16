@@ -24,8 +24,6 @@ final class GuavaRangeConverter implements ConditionalGenericConverter {
   private static final Pattern RANGE =
       Pattern.compile("^([\\[(])\\s*(.*?)\\s*\\.\\.\\.?\\s*(.*?)\\s*([\\])])$");
 
-  private static final String RANGE_TYPE = "com.google.common.collect.Range";
-
   @Override
   public Set<ConvertiblePair> getConvertibleTypes() {
     return Set.of(new ConvertiblePair(String.class, Object.class));
@@ -33,7 +31,7 @@ final class GuavaRangeConverter implements ConditionalGenericConverter {
 
   @Override
   public boolean matches(TypeDescriptor sourceType, TypeDescriptor targetType) {
-    return targetType.getType() == RangeSpec.class || RANGE_TYPE.equals(targetType.getType().getName());
+    return targetType.getType() == RangeSpec.class || GuavaNames.RANGE.equals(targetType.getType().getName());
   }
 
   @Override
@@ -57,7 +55,7 @@ final class GuavaRangeConverter implements ConditionalGenericConverter {
             (Comparable<?>) upper,
             "[".equals(m.group(1)) ? BoundType.CLOSED : BoundType.OPEN,
             "]".equals(m.group(4)) ? BoundType.CLOSED : BoundType.OPEN);
-    return RANGE_TYPE.equals(targetType.getType().getName()) ? spec.toRange() : spec;
+    return GuavaNames.RANGE.equals(targetType.getType().getName()) ? spec.toRange() : spec;
   }
 
   private static Object endpoint(String text, TypeDescriptor type) {

@@ -27,18 +27,18 @@ final class Tables implements GuavaFamily {
   @SuppressWarnings({"unchecked", "rawtypes"})
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     Map<Object, Map<Object, Object>> rows = (Map<Object, Map<Object, Object>>) source;
-    switch (type.getSimpleName()) {
-      case "Table":
-      case "HashBasedTable":
+    switch (type.getName()) {
+      case GuavaNames.TABLE:
+      case GuavaNames.HASH_BASED_TABLE:
         return fill(HashBasedTable.create(), rows);
-      case "RowSortedTable":
-      case "TreeBasedTable":
+      case GuavaNames.ROW_SORTED_TABLE:
+      case GuavaNames.TREE_BASED_TABLE:
         return fill((Table) TreeBasedTable.create(), rows);
-      case "ArrayTable":
+      case GuavaNames.ARRAY_TABLE:
         Set<Object> columns = new LinkedHashSet<>();
         rows.values().forEach(row -> columns.addAll(row.keySet()));
         return fill((Table) ArrayTable.create(rows.keySet(), columns), rows);
-      case "ImmutableTable":
+      case GuavaNames.IMMUTABLE_TABLE:
         ImmutableTable.Builder builder = ImmutableTable.builder();
         rows.forEach((r, row) -> row.forEach((c, v) -> builder.put(r, c, v)));
         return builder.build();

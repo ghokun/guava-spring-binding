@@ -10,7 +10,7 @@ final class UnsignedValues implements GuavaFamily {
   @Override
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     String text = (String) source;
-    return type.getSimpleName().equals("UnsignedInteger")
+    return type.getName().equals(GuavaNames.UNSIGNED_INTEGER)
         ? UnsignedInteger.valueOf(text)
         : UnsignedLong.valueOf(text);
   }

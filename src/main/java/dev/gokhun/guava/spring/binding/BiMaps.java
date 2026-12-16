@@ -14,17 +14,17 @@ final class BiMaps implements GuavaFamily {
   @SuppressWarnings({"unchecked", "rawtypes"})
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     Map<?, ?> entries = (Map<?, ?>) source;
-    switch (type.getSimpleName()) {
-      case "ImmutableBiMap":
+    switch (type.getName()) {
+      case GuavaNames.IMMUTABLE_BI_MAP:
         return ImmutableBiMap.copyOf(entries);
-      case "BiMap":
-      case "HashBiMap":
+      case GuavaNames.BI_MAP:
+      case GuavaNames.HASH_BI_MAP:
         return HashBiMap.create(entries);
-      case "EnumBiMap":
+      case GuavaNames.ENUM_BI_MAP:
         EnumBiMap enumBiMap = EnumBiMap.create(enumType(declared, 0), enumType(declared, 1));
         enumBiMap.putAll(entries);
         return enumBiMap;
-      case "EnumHashBiMap":
+      case GuavaNames.ENUM_HASH_BI_MAP:
         EnumHashBiMap enumHashBiMap = EnumHashBiMap.create(enumType(declared, 0));
         enumHashBiMap.putAll(entries);
         return enumHashBiMap;

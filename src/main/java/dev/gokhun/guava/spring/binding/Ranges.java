@@ -19,9 +19,9 @@ final class Ranges implements GuavaFamily {
 
   @Override
   public ResolvableType shape(Class<?> type, ResolvableType declared) {
-    return switch (type.getSimpleName()) {
-      case "Range" -> spec(Shapes.generic(declared, Range.class, 0));
-      case "RangeSet", "TreeRangeSet", "ImmutableRangeSet" ->
+    return switch (type.getName()) {
+      case GuavaNames.RANGE -> spec(Shapes.generic(declared, Range.class, 0));
+      case GuavaNames.RANGE_SET, GuavaNames.TREE_RANGE_SET, GuavaNames.IMMUTABLE_RANGE_SET ->
           Shapes.list(spec(Shapes.generic(declared, RangeSet.class, 0)));
       default ->
           Shapes.list(
@@ -39,24 +39,24 @@ final class Ranges implements GuavaFamily {
   @Override
   @SuppressWarnings({"unchecked", "rawtypes"})
   public Object create(Class<?> type, Object source, ResolvableType declared) {
-    switch (type.getSimpleName()) {
-      case "Range":
+    switch (type.getName()) {
+      case GuavaNames.RANGE:
         return ((RangeSpec<?>) source).toRange();
-      case "RangeSet":
-      case "TreeRangeSet":
+      case GuavaNames.RANGE_SET:
+      case GuavaNames.TREE_RANGE_SET:
         TreeRangeSet set = TreeRangeSet.create();
         ((List<RangeSpec>) source).forEach(spec -> set.add(spec.toRange()));
         return set;
-      case "ImmutableRangeSet":
+      case GuavaNames.IMMUTABLE_RANGE_SET:
         ImmutableRangeSet.Builder setBuilder = ImmutableRangeSet.builder();
         ((List<RangeSpec>) source).forEach(spec -> setBuilder.add(spec.toRange()));
         return setBuilder.build();
-      case "RangeMap":
-      case "TreeRangeMap":
+      case GuavaNames.RANGE_MAP:
+      case GuavaNames.TREE_RANGE_MAP:
         TreeRangeMap map = TreeRangeMap.create();
         ((List<RangeEntry>) source).forEach(e -> map.put(e.range().toRange(), e.value()));
         return map;
-      case "ImmutableRangeMap":
+      case GuavaNames.IMMUTABLE_RANGE_MAP:
         ImmutableRangeMap.Builder mapBuilder = ImmutableRangeMap.builder();
         ((List<RangeEntry>) source).forEach(e -> mapBuilder.put(e.range().toRange(), e.value()));
         return mapBuilder.build();

@@ -12,10 +12,10 @@ final class ImmutableCollections implements GuavaFamily {
   @Override
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     Collection<?> elements = (Collection<?>) source;
-    return switch (type.getSimpleName()) {
-      case "ImmutableCollection", "ImmutableList" -> ImmutableList.copyOf(elements);
-      case "ImmutableSet" -> ImmutableSet.copyOf(elements);
-      case "ImmutableSortedSet" -> ImmutableSortedSet.copyOf(Shapes.comparable(elements));
+    return switch (type.getName()) {
+      case GuavaNames.IMMUTABLE_COLLECTION, GuavaNames.IMMUTABLE_LIST -> ImmutableList.copyOf(elements);
+      case GuavaNames.IMMUTABLE_SET -> ImmutableSet.copyOf(elements);
+      case GuavaNames.IMMUTABLE_SORTED_SET -> ImmutableSortedSet.copyOf(Shapes.comparable(elements));
       default -> throw GuavaFamily.unsupported(type);
     };
   }

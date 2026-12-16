@@ -31,25 +31,25 @@ final class Multimaps implements GuavaFamily {
   @SuppressWarnings({"unchecked", "rawtypes"})
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     Map<Object, Collection<Object>> entries = (Map<Object, Collection<Object>>) source;
-    switch (type.getSimpleName()) {
-      case "Multimap":
-      case "ListMultimap":
-      case "ArrayListMultimap":
+    switch (type.getName()) {
+      case GuavaNames.MULTIMAP:
+      case GuavaNames.LIST_MULTIMAP:
+      case GuavaNames.ARRAY_LIST_MULTIMAP:
         return fill(ArrayListMultimap.create(), entries);
-      case "SetMultimap":
-      case "LinkedHashMultimap":
+      case GuavaNames.SET_MULTIMAP:
+      case GuavaNames.LINKED_HASH_MULTIMAP:
         return fill(LinkedHashMultimap.create(), entries);
-      case "SortedSetMultimap":
-      case "TreeMultimap":
+      case GuavaNames.SORTED_SET_MULTIMAP:
+      case GuavaNames.TREE_MULTIMAP:
         return fill((Multimap) TreeMultimap.create(), entries);
-      case "HashMultimap":
+      case GuavaNames.HASH_MULTIMAP:
         return fill(HashMultimap.create(), entries);
-      case "LinkedListMultimap":
+      case GuavaNames.LINKED_LIST_MULTIMAP:
         return fill(LinkedListMultimap.create(), entries);
-      case "ImmutableMultimap":
-      case "ImmutableListMultimap":
+      case GuavaNames.IMMUTABLE_MULTIMAP:
+      case GuavaNames.IMMUTABLE_LIST_MULTIMAP:
         return immutable(ImmutableListMultimap.builder(), entries);
-      case "ImmutableSetMultimap":
+      case GuavaNames.IMMUTABLE_SET_MULTIMAP:
         return immutable(ImmutableSetMultimap.builder(), entries);
       default:
         throw GuavaFamily.unsupported(type);

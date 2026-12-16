@@ -13,18 +13,18 @@ final class NetValues implements GuavaFamily {
   @Override
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     String text = (String) source;
-    switch (type.getSimpleName()) {
-      case "HostAndPort":
+    switch (type.getName()) {
+      case GuavaNames.HOST_AND_PORT:
         return HostAndPort.fromString(text);
-      case "HostSpecifier":
+      case GuavaNames.HOST_SPECIFIER:
         try {
           return HostSpecifier.from(text);
         } catch (ParseException ex) {
           throw new IllegalArgumentException(ex.getMessage(), ex);
         }
-      case "InternetDomainName":
+      case GuavaNames.INTERNET_DOMAIN_NAME:
         return InternetDomainName.from(text);
-      case "MediaType":
+      case GuavaNames.MEDIA_TYPE:
         return MediaType.parse(text);
       default:
         throw GuavaFamily.unsupported(type);

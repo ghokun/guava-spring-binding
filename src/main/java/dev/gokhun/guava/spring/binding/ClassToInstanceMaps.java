@@ -17,7 +17,7 @@ final class ClassToInstanceMaps implements GuavaFamily {
   @SuppressWarnings({"unchecked", "rawtypes"})
   public Object create(Class<?> type, Object source, ResolvableType declared) {
     Map entries = valuesAsKeyTypes((Map<?, ?>) source);
-    if (type.getSimpleName().equals("ImmutableClassToInstanceMap")) {
+    if (type.getName().equals(GuavaNames.IMMUTABLE_CLASS_TO_INSTANCE_MAP)) {
       return ImmutableClassToInstanceMap.copyOf(entries);
     }
     MutableClassToInstanceMap result = MutableClassToInstanceMap.create();

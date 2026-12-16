@@ -13,9 +13,9 @@ final class PrimitiveArrays implements GuavaFamily {
   public ResolvableType shape(Class<?> type, ResolvableType declared) {
     return Shapes.list(
         ResolvableType.forClass(
-            switch (type.getSimpleName()) {
-              case "ImmutableIntArray" -> Integer.class;
-              case "ImmutableLongArray" -> Long.class;
+            switch (type.getName()) {
+              case GuavaNames.IMMUTABLE_INT_ARRAY -> Integer.class;
+              case GuavaNames.IMMUTABLE_LONG_ARRAY -> Long.class;
               default -> Double.class;
             }));
   }
@@ -23,10 +23,10 @@ final class PrimitiveArrays implements GuavaFamily {
   @Override
   @SuppressWarnings("unchecked")
   public Object create(Class<?> type, Object source, ResolvableType declared) {
-    return switch (type.getSimpleName()) {
-      case "ImmutableIntArray" -> ImmutableIntArray.copyOf((Collection<Integer>) source);
-      case "ImmutableLongArray" -> ImmutableLongArray.copyOf((Collection<Long>) source);
-      case "ImmutableDoubleArray" -> ImmutableDoubleArray.copyOf((Collection<Double>) source);
+    return switch (type.getName()) {
+      case GuavaNames.IMMUTABLE_INT_ARRAY -> ImmutableIntArray.copyOf((Collection<Integer>) source);
+      case GuavaNames.IMMUTABLE_LONG_ARRAY -> ImmutableLongArray.copyOf((Collection<Long>) source);
+      case GuavaNames.IMMUTABLE_DOUBLE_ARRAY -> ImmutableDoubleArray.copyOf((Collection<Double>) source);
       default -> throw GuavaFamily.unsupported(type);
     };
   }

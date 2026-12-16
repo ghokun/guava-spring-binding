@@ -5,7 +5,8 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * Registry of the Guava types this library binds, keyed by <em>class name</em>.
+ * Registry of the Guava types this library binds, keyed by <em>class name</em>
+ * (see {@link GuavaNames}).
  *
  * <p>Nothing here references a Guava class: types are strings and each group of types is built by a
  * {@link GuavaFamily} that is instantiated on first use. A consumer that binds only an
@@ -75,54 +76,65 @@ final class GuavaTypes {
 
   private static final Map<String, Group> GROUPS = new HashMap<>();
 
-  private static final String COLLECT = "com.google.common.collect.";
-  private static final String GRAPH = "com.google.common.graph.";
-  private static final String PRIMITIVES = "com.google.common.primitives.";
-  private static final String NET = "com.google.common.net.";
-
-  private static void register(Kind kind, Supplier<GuavaFamily> factory, String prefix, String... names) {
+  private static void register(Kind kind, Supplier<GuavaFamily> factory, String... names) {
     Group group = new Group(kind, factory);
     for (String name : names) {
-      GROUPS.put(prefix + name, group);
+      GROUPS.put(name, group);
     }
   }
 
   // The suppliers are lambdas, not constructor references: a constructor reference would resolve
   // (load) the family class while this class initializes.
   static {
-    register(Kind.COLLECTION, () -> new ImmutableCollections(), COLLECT,
-        "ImmutableCollection", "ImmutableList", "ImmutableSet", "ImmutableSortedSet");
-    register(Kind.COLLECTION, () -> new Multisets(), COLLECT,
-        "ImmutableMultiset", "ImmutableSortedMultiset", "Multiset", "SortedMultiset", "HashMultiset",
-        "LinkedHashMultiset", "TreeMultiset", "ConcurrentHashMultiset", "EnumMultiset");
-    register(Kind.COLLECTION, () -> new PriorityQueues(), COLLECT, "MinMaxPriorityQueue");
+    register(Kind.COLLECTION, () -> new ImmutableCollections(),
+        GuavaNames.IMMUTABLE_COLLECTION, GuavaNames.IMMUTABLE_LIST, GuavaNames.IMMUTABLE_SET,
+        GuavaNames.IMMUTABLE_SORTED_SET);
+    register(Kind.COLLECTION, () -> new Multisets(),
+        GuavaNames.IMMUTABLE_MULTISET, GuavaNames.IMMUTABLE_SORTED_MULTISET, GuavaNames.MULTISET,
+        GuavaNames.SORTED_MULTISET, GuavaNames.HASH_MULTISET, GuavaNames.LINKED_HASH_MULTISET,
+        GuavaNames.TREE_MULTISET, GuavaNames.CONCURRENT_HASH_MULTISET, GuavaNames.ENUM_MULTISET);
+    register(Kind.COLLECTION, () -> new PriorityQueues(),
+        GuavaNames.MIN_MAX_PRIORITY_QUEUE);
 
-    register(Kind.MAP, () -> new ImmutableMaps(), COLLECT, "ImmutableMap", "ImmutableSortedMap");
-    register(Kind.MAP, () -> new BiMaps(), COLLECT,
-        "ImmutableBiMap", "BiMap", "HashBiMap", "EnumBiMap", "EnumHashBiMap");
-    register(Kind.MAP, () -> new ClassToInstanceMaps(), COLLECT,
-        "ImmutableClassToInstanceMap", "ClassToInstanceMap", "MutableClassToInstanceMap");
+    register(Kind.MAP, () -> new ImmutableMaps(),
+        GuavaNames.IMMUTABLE_MAP, GuavaNames.IMMUTABLE_SORTED_MAP);
+    register(Kind.MAP, () -> new BiMaps(),
+        GuavaNames.IMMUTABLE_BI_MAP, GuavaNames.BI_MAP, GuavaNames.HASH_BI_MAP,
+        GuavaNames.ENUM_BI_MAP, GuavaNames.ENUM_HASH_BI_MAP);
+    register(Kind.MAP, () -> new ClassToInstanceMaps(),
+        GuavaNames.IMMUTABLE_CLASS_TO_INSTANCE_MAP, GuavaNames.CLASS_TO_INSTANCE_MAP,
+        GuavaNames.MUTABLE_CLASS_TO_INSTANCE_MAP);
 
-    register(Kind.DELEGATE, () -> new Multimaps(), COLLECT,
-        "Multimap", "ListMultimap", "SetMultimap", "SortedSetMultimap", "ArrayListMultimap",
-        "HashMultimap", "LinkedHashMultimap", "LinkedListMultimap", "TreeMultimap",
-        "ImmutableMultimap", "ImmutableListMultimap", "ImmutableSetMultimap");
-    register(Kind.DELEGATE, () -> new Tables(), COLLECT,
-        "Table", "HashBasedTable", "RowSortedTable", "TreeBasedTable", "ArrayTable", "ImmutableTable");
-    register(Kind.DELEGATE, () -> new Ranges(), COLLECT,
-        "Range", "RangeSet", "TreeRangeSet", "ImmutableRangeSet", "RangeMap", "TreeRangeMap",
-        "ImmutableRangeMap");
-    register(Kind.DELEGATE, () -> new Graphs(), GRAPH,
-        "Graph", "AbstractGraph", "MutableGraph", "ImmutableGraph", "ValueGraph",
-        "AbstractValueGraph", "MutableValueGraph", "ImmutableValueGraph");
-    register(Kind.DELEGATE, () -> new PrimitiveArrays(), PRIMITIVES,
-        "ImmutableIntArray", "ImmutableLongArray", "ImmutableDoubleArray");
-    register(Kind.DELEGATE, () -> new GuavaOptionals(), "com.google.common.base.", "Optional");
+    register(Kind.DELEGATE, () -> new Multimaps(),
+        GuavaNames.MULTIMAP, GuavaNames.LIST_MULTIMAP, GuavaNames.SET_MULTIMAP,
+        GuavaNames.SORTED_SET_MULTIMAP, GuavaNames.ARRAY_LIST_MULTIMAP, GuavaNames.HASH_MULTIMAP,
+        GuavaNames.LINKED_HASH_MULTIMAP, GuavaNames.LINKED_LIST_MULTIMAP, GuavaNames.TREE_MULTIMAP,
+        GuavaNames.IMMUTABLE_MULTIMAP, GuavaNames.IMMUTABLE_LIST_MULTIMAP,
+        GuavaNames.IMMUTABLE_SET_MULTIMAP);
+    register(Kind.DELEGATE, () -> new Tables(),
+        GuavaNames.TABLE, GuavaNames.HASH_BASED_TABLE, GuavaNames.ROW_SORTED_TABLE,
+        GuavaNames.TREE_BASED_TABLE, GuavaNames.ARRAY_TABLE, GuavaNames.IMMUTABLE_TABLE);
+    register(Kind.DELEGATE, () -> new Ranges(),
+        GuavaNames.RANGE, GuavaNames.RANGE_SET, GuavaNames.TREE_RANGE_SET,
+        GuavaNames.IMMUTABLE_RANGE_SET, GuavaNames.RANGE_MAP, GuavaNames.TREE_RANGE_MAP,
+        GuavaNames.IMMUTABLE_RANGE_MAP);
+    register(Kind.DELEGATE, () -> new Graphs(),
+        GuavaNames.GRAPH, GuavaNames.ABSTRACT_GRAPH, GuavaNames.MUTABLE_GRAPH,
+        GuavaNames.IMMUTABLE_GRAPH, GuavaNames.VALUE_GRAPH, GuavaNames.ABSTRACT_VALUE_GRAPH,
+        GuavaNames.MUTABLE_VALUE_GRAPH, GuavaNames.IMMUTABLE_VALUE_GRAPH);
+    register(Kind.DELEGATE, () -> new PrimitiveArrays(),
+        GuavaNames.IMMUTABLE_INT_ARRAY, GuavaNames.IMMUTABLE_LONG_ARRAY,
+        GuavaNames.IMMUTABLE_DOUBLE_ARRAY);
+    register(Kind.DELEGATE, () -> new GuavaOptionals(),
+        GuavaNames.OPTIONAL);
 
-    register(Kind.SCALAR, () -> new NetValues(), NET,
-        "HostAndPort", "HostSpecifier", "InternetDomainName", "MediaType");
-    register(Kind.SCALAR, () -> new HashValues(), "com.google.common.hash.", "HashCode");
-    register(Kind.SCALAR, () -> new UnsignedValues(), PRIMITIVES, "UnsignedInteger", "UnsignedLong");
+    register(Kind.SCALAR, () -> new NetValues(),
+        GuavaNames.HOST_AND_PORT, GuavaNames.HOST_SPECIFIER, GuavaNames.INTERNET_DOMAIN_NAME,
+        GuavaNames.MEDIA_TYPE);
+    register(Kind.SCALAR, () -> new HashValues(),
+        GuavaNames.HASH_CODE);
+    register(Kind.SCALAR, () -> new UnsignedValues(),
+        GuavaNames.UNSIGNED_INTEGER, GuavaNames.UNSIGNED_LONG);
   }
 
   /** The group of {@code type}, or {@code null} if this library does not bind it. */

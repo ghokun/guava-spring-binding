@@ -33,7 +33,7 @@ import org.springframework.core.convert.converter.GenericConverter;
  * {@code @ConditionalOnMissingBean} by name).
  */
 @AutoConfiguration
-@ConditionalOnClass(name = "com.google.common.collect.ImmutableList")
+@ConditionalOnClass(name = GuavaNames.IMMUTABLE_LIST)
 @ConditionalOnProperty(
     prefix = "guava.spring.binding",
     name = "enabled",
