@@ -1,0 +1,14 @@
+sample:
+  names: [alice, bob, alice]
+  ports:
+    http: 8080
+    https: 8443
+  tags-by-owner:
+    alice: [a, b]
+    bob: c
+  limits:
+    - "[0..10)"
+    - "[20..+∞)"
+  timeouts:
+    connect: 1s
+    read: 30s
